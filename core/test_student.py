@@ -36,6 +36,28 @@ class ShareTests(TestCase):
         self.assertContains(page, "<svg")
         self.assertContains(page, f"/s/{assignment.code}")
 
+    def test_localhost_qr_uses_wifi_address(self):
+        from unittest import mock
+
+        from . import views
+
+        self.card.status = Card.Status.APPROVED
+        self.card.save()
+        a = Assignment.objects.create(card=self.card, teacher=self.teacher, class_label="8А")
+        url = reverse("assignment_detail", args=[a.pk])
+        with mock.patch.object(views, "lan_ip", return_value="192.168.2.107"):
+            page = self.client.get(url, HTTP_HOST="127.0.0.1:8000")
+        self.assertContains(page, f"http://192.168.2.107:8000/s/{a.code}/")
+        self.assertContains(page, "Wi-Fi мекенжайымен жасалды")
+        with mock.patch.object(views, "lan_ip", return_value=None):
+            page = self.client.get(url, HTTP_HOST="localhost:8000")
+        self.assertContains(page, f"http://localhost:8000/s/{a.code}/")
+        self.assertContains(page, "Wi-Fi желісіне қосылмаған")
+        with self.settings(ALLOWED_HOSTS=["tusinmat.example.org"]):
+            page = self.client.get(url, HTTP_HOST="tusinmat.example.org")
+        self.assertContains(page, f"http://tusinmat.example.org/s/{a.code}/")
+        self.assertNotContains(page, "Wi-Fi")
+
     def test_toggle_open_close(self):
         self.card.status = Card.Status.APPROVED
         self.card.save()

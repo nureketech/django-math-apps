@@ -2,6 +2,7 @@ import copy
 import csv
 import json
 import re
+import socket
 from urllib.parse import urlencode
 
 import qrcode
@@ -441,8 +442,36 @@ def qr_svg(url):
     return mark_safe(svg.replace("<svg", '<svg class="block h-full w-full" role="img" aria-label="QR"', 1))
 
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
+
+def lan_ip():
+    """Компьютердің Wi-Fi/желідегі IPv4 мекенжайы (UDP connect пакет жібермейді). Болмаса — None."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("10.255.255.255", 1))
+        ip = sock.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        sock.close()
+    return None if ip.startswith(("127.", "0.")) else ip
+
+
 def student_url(request, assignment):
-    return request.build_absolute_uri(reverse("student_page", args=[assignment.code]))
+    """Оқушыға сілтеме. Сайт localhost арқылы ашылса, телефон аша алатын желілік мекенжай қолданылады."""
+    path = reverse("student_page", args=[assignment.code])
+    host = request.get_host()  # мысалы «127.0.0.1:8000», «localhost», «[::1]:8000»
+    if host.startswith("["):
+        hostname, _, rest = host.partition("]")
+        hostname, port = hostname + "]", rest.lstrip(":")
+    else:
+        hostname, _, port = host.partition(":")
+    if hostname in LOCAL_HOSTS:
+        ip = lan_ip()
+        if ip:
+            return f"{request.scheme}://{ip}{':' + port if port else ''}{path}"
+    return request.build_absolute_uri(path)
 
 
 def own_assignment(request, pk):
@@ -475,7 +504,8 @@ def card_share(request, pk):
 def assignment_detail(request, pk):
     assignment = own_assignment(request, pk)
     url = student_url(request, assignment)
-    host = request.get_host().split(":")[0]
+    opened_locally = request.get_host().rsplit(":", 1)[0] in LOCAL_HOSTS
+    url_host = url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
     return render(
         request,
         "core/assignment_detail.html",
@@ -485,7 +515,10 @@ def assignment_detail(request, pk):
             "url": url,
             "short_url": url.split("://", 1)[-1].rstrip("/"),
             "qr": qr_svg(url),
-            "local_host": host in ("localhost", "127.0.0.1", "[::1]"),
+            # localhost арқылы ашылып, желілік мекенжай табылмаса — телефондар аша алмайды
+            "local_host": url_host in LOCAL_HOSTS,
+            # localhost арқылы ашылды, бірақ QR желілік мекенжаймен жасалды
+            "lan_url": opened_locally and url_host not in LOCAL_HOSTS,
         },
     )
 

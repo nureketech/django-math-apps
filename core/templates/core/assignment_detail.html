@@ -13,7 +13,12 @@
   {% if local_host %}
   <div class="mt-5 flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-300" role="alert">
     {% icon "exclamation-triangle" "size-6" %}
-    <p class="text-sm">{% translate "Сайт «localhost» арқылы ашылған — оқушылардың телефоны бұл QR-кодты аша алмайды. Компьютер мен телефондар бір Wi-Fi желісінде болсын және сайтты компьютердің желідегі мекенжайы арқылы ашыңыз (README-ді қараңыз) немесе интернеттегі нұсқасын қолданыңыз." %}</p>
+    <p class="text-sm">{% translate "Компьютер Wi-Fi желісіне қосылмаған сияқты — оқушылардың телефоны бұл QR-кодты аша алмайды. Компьютер мен телефондарды бір Wi-Fi желісіне қосыңыз (README-ді қараңыз) немесе интернеттегі нұсқасын қолданыңыз." %}</p>
+  </div>
+  {% elif lan_url %}
+  <div class="mt-5 flex items-start gap-3 rounded-2xl bg-sky-50 p-4 text-sky-900 ring-1 ring-sky-200">
+    {% icon "wifi" "size-6" %}
+    <p class="text-sm">{% translate "QR-код компьютердің Wi-Fi мекенжайымен жасалды. Телефондар осы компьютермен бір Wi-Fi желісінде болсын. Ашылмаса, серверді «runserver 0.0.0.0:8000» арқылы іске қосыңыз (README)." %}</p>
   </div>
   {% endif %}
 
