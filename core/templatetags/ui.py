@@ -30,6 +30,23 @@ def icon(name, css="size-5"):
 
 
 @register.filter
+def index(sequence, i):
+    """Тізімнің i-элементі (болмаса — бос): {{ checks.questions|index:forloop.counter0 }}."""
+    try:
+        return sequence[int(i)]
+    except (IndexError, TypeError, ValueError, KeyError):
+        return None
+
+
+@register.filter
+def display_name(user):
+    """Мұғалімнің аты-жөні; профилі жоқ болса (мысалы, admin) — email немесе логин."""
+    from core.models import teacher_name
+
+    return teacher_name(user) if user else ""
+
+
+@register.filter
 def field_class(field):
     """Қатесі бар өріске қызыл жиек қосады."""
     css = field.field.widget.attrs.get("class", "")

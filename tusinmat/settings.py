@@ -153,6 +153,8 @@ if not DEBUG:
 # ЖИ (Claude API) — кілт тек серверде
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "") or "claude-sonnet-5-5"
+# Ойлану тереңдігі: low — жылдам (60 секундқа сыю үшін), medium/high — баяу, бірақ мұқият
+ANTHROPIC_EFFORT = os.environ.get("ANTHROPIC_EFFORT", "") or "low"
 DAILY_GENERATION_LIMIT = int(os.environ.get("DAILY_GENERATION_LIMIT", "30") or 30)
 
 # Оқушы беті үшін rate limit. LocMemCache әр процесте бөлек санайды — шамамен шектеуге жеткілікті.

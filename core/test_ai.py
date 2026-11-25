@@ -1,0 +1,349 @@
+"""2-кезең тесттері: checker.py, ai.py (Claude API mock арқылы), карточка жасау беті."""
+
+import copy
+import json
+from types import SimpleNamespace
+from unittest import mock
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from . import ai, checker
+from .models import Card, GenerationLog
+from .tests import make_card, make_teacher
+
+
+def q(level, question, options, correct, expr, expected):
+    return {
+        "level": level,
+        "question": question,
+        "options": options,
+        "correct_index": correct,
+        "explanation": f"{expr} = {expected:g}",
+        "check": {"expression": expr, "expected": expected},
+    }
+
+
+TAXI_CARD = {
+    "error": None,
+    "title": "Такси тарифі: сызықтық функция",
+    "grade": 8,
+    "section": "algebra",
+    "topic": "Сызықтық функция",
+    "understand": {
+        "steps": [
+            {"text": "Тұрақты төлем 400 теңге, әр км 150 теңге.", "why": "Бір рет төленетін бөлікті ажыратамыз."},
+            {"text": "$y = 150x + 400$", "why": "x — км саны, y — жалпы баға."},
+            {"text": "$y = 150 · 12 + 400 = 2200$", "why": "x орнына 12 қоямыз."},
+        ],
+        "final_answer": "2200 теңге",
+        "check": {"expression": "150*12+400", "expected": 2200},
+        "common_mistakes": ["400 теңгені де 12-ге көбейту", "Тұрақты төлемді ұмыту"],
+    },
+    "see": {
+        "life_examples": [
+            {"title": "Такси", "text": "Жол ұзарған сайын баға біркелкі өседі."},
+            {"title": "Ұялы байланыс", "text": "Абоненттік төлем + әр минут үшін төлем."},
+        ],
+        "visual": {
+            "type": "function_graph",
+            "caption": "Жол ұзындығына байланысты такси бағасы",
+            "data": {
+                "functions": ["150*x+400"],
+                "x_range": [0, 20],
+                "y_range": [0, 3500],
+                "points": [{"x": 12, "y": 2200, "label": "12 км → 2200 ₸"}],
+                "x_label": "км",
+                "y_label": "₸",
+            },
+        },
+    },
+    "test": [
+        q("A", "5 км жол қанша тұрады?", ["1150 ₸", "750 ₸", "1550 ₸", "2000 ₸"], 0, "150*5+400", 1150),
+        q("A", "10 км жол қанша тұрады?", ["1500 ₸", "1900 ₸", "4000 ₸", "1400 ₸"], 1, "150*10+400", 1900),
+        q("B", "8 км жол қанша тұрады?", ["1200 ₸", "3200 ₸", "1600 ₸", "1700 ₸"], 2, "150*8+400", 1600),
+        q("B", "20 км жол қанша тұрады?", ["3000 ₸", "3800 ₸", "8000 ₸", "3400 ₸"], 3, "150*20+400", 3400),
+        q("C", "Неше км жүрсе, 2800 ₸ болады?", ["16 км", "18 км", "14 км", "20 км"], 0, "(2800-400)/150", 16),
+        q("C", "Неше км жүрсе, 1300 ₸ болады?", ["8 км", "9 км", "6 км", "7 км"], 2, "(1300-400)/150", 6),
+    ],
+}
+
+
+def fake_response(payload, stop_reason="end_turn", model="claude-sonnet-5-5"):
+    text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    return SimpleNamespace(
+        stop_reason=stop_reason,
+        model=model,
+        content=[SimpleNamespace(type="text", text=text)],
+        usage=SimpleNamespace(input_tokens=1200, output_tokens=2500),
+    )
+
+
+class FakeClient:
+    """client.beta.messages.create(...) шақыруларын жазып алып, дайын жауаптарды қайтарады."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.calls.append(kwargs)
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+# ---------------------------------------------------------------- checker.py
+
+
+class CheckerTests(TestCase):
+    def test_taxi_card_is_ok(self):
+        result = checker.check_card(TAXI_CARD)
+        self.assertEqual(result["overall"], checker.OK)
+        self.assertEqual(result["answer"]["status"], checker.OK)
+        self.assertEqual([r["status"] for r in result["questions"]], [checker.OK] * 6)
+
+    def test_wrong_final_answer_is_mismatch(self):
+        card = copy.deepcopy(TAXI_CARD)
+        card["understand"]["final_answer"] = "2600 теңге"
+        result = checker.check_card(card)
+        self.assertEqual(result["overall"], checker.MISMATCH)
+        self.assertEqual(result["answer"]["status"], checker.MISMATCH)
+
+    def test_wrong_expected_value_is_mismatch(self):
+        card = copy.deepcopy(TAXI_CARD)
+        card["understand"]["check"]["expected"] = 2600
+        self.assertEqual(checker.check_card(card)["overall"], checker.MISMATCH)
+
+    def test_wrong_correct_option_is_mismatch(self):
+        card = copy.deepcopy(TAXI_CARD)
+        card["test"][0]["correct_index"] = 1  # 750 ₸ — қате нұсқа
+        result = checker.check_card(card)
+        self.assertEqual(result["overall"], checker.MISMATCH)
+        self.assertEqual(result["questions"][0]["status"], checker.MISMATCH)
+
+    def test_two_correct_options_is_mismatch(self):
+        card = copy.deepcopy(TAXI_CARD)
+        card["test"][0]["options"][3] = "1150 теңге"
+        self.assertEqual(checker.check_card(card)["questions"][0]["status"], checker.MISMATCH)
+
+    def test_no_check_means_manual(self):
+        card = copy.deepcopy(TAXI_CARD)
+        card["understand"]["check"] = None
+        self.assertEqual(checker.check_card(card)["overall"], checker.MANUAL)
+
+    def test_number_formats(self):
+        self.assertEqual(checker.extract_number("2 200 ₸"), 2200)
+        self.assertEqual(checker.extract_number("2,5 кг"), 2.5)
+        self.assertEqual(checker.extract_number("$x = \\frac{3}{4}$"), 0.75)
+        self.assertEqual(checker.extract_number("−3"), -3)
+        self.assertTrue(checker.numbers_match(checker.evaluate("sqrt(20)"), 4.47))
+        self.assertFalse(checker.numbers_match(2201, 2200))
+
+    def test_evaluate_is_safe(self):
+        self.assertEqual(checker.evaluate("150·12+400"), 2200)
+        self.assertEqual(checker.evaluate("sqrt(5^2-3^2)"), 4)
+        self.assertIsNone(checker.evaluate("__import__('os').system('dir')"))
+        self.assertIsNone(checker.evaluate("open('x')"))
+        self.assertIsNone(checker.evaluate("9**9**9**9"))
+        self.assertIsNone(checker.evaluate("x+1"))
+
+
+# ---------------------------------------------------------------- ai.py
+
+
+@override_settings(ANTHROPIC_API_KEY="test-key", ANTHROPIC_MODEL="claude-sonnet-5-5", DAILY_GENERATION_LIMIT=30)
+class GenerateCardTests(TestCase):
+    def setUp(self):
+        self.teacher = make_teacher()
+
+    def generate(self, client, n=6):
+        with mock.patch.object(ai, "_client", return_value=client):
+            return ai.generate_card(
+                teacher=self.teacher,
+                source_text="Таксиге отыру 400 теңге, әр км 150 теңге. 12 км қанша тұрады?",
+                grade=8,
+                language="kk",
+                n_questions=n,
+                difficulty="medium",
+            )
+
+    def test_valid_response(self):
+        client = FakeClient(fake_response(TAXI_CARD))
+        card, log = self.generate(client)
+        self.assertEqual(card.understand.final_answer, "2200 теңге")
+        self.assertEqual(len(card.test), 6)
+        self.assertEqual(len(client.calls), 1)
+
+        call = client.calls[0]
+        self.assertEqual(call["model"], "claude-sonnet-5-5")
+        self.assertEqual(call["output_config"]["format"]["type"], "json_schema")
+        self.assertEqual(call["fallbacks"], "default")
+        self.assertIn(ai.FALLBACK_BETA, call["betas"])
+        self.assertIn("қазақ тілі", call["system"])
+        self.assertIn("Сынып: 8", call["system"])
+        self.assertIn("6 сұрақ", call["system"])
+
+        log.refresh_from_db()
+        self.assertTrue(log.ok)
+        self.assertEqual((log.tokens_in, log.tokens_out), (1200, 2500))
+        self.assertEqual(GenerationLog.objects.count(), 1)
+
+    def test_invalid_json_is_retried_once_with_error_description(self):
+        broken = copy.deepcopy(TAXI_CARD)
+        broken["test"] = broken["test"][:4]  # 6 емес, 4 сұрақ
+        client = FakeClient(fake_response(broken), fake_response(TAXI_CARD))
+        card, log = self.generate(client)
+        self.assertEqual(len(card.test), 6)
+        self.assertEqual(len(client.calls), 2)
+        retry_messages = client.calls[1]["messages"]
+        self.assertEqual([m["role"] for m in retry_messages], ["user", "assistant", "user"])
+        self.assertIn("6 сұрақ", retry_messages[2]["content"])
+        # Бір генерация — журналда бір жол, токендер қосылады
+        self.assertEqual(GenerationLog.objects.count(), 1)
+        log.refresh_from_db()
+        self.assertEqual(log.tokens_out, 5000)
+
+    def test_twice_invalid_gives_friendly_error(self):
+        client = FakeClient(fake_response("{not json"), fake_response({"title": "x"}))
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(client)
+        self.assertIn("талапқа сай болмады", ctx.exception.user_message)
+        log = GenerationLog.objects.get()
+        self.assertFalse(log.ok)
+        self.assertTrue(log.error)
+
+    def test_model_error_field_for_non_math_request(self):
+        payload = {
+            "error": "Сұраныс математикаға қатысты емес.",
+            "title": "",
+            "grade": 8,
+            "section": "algebra",
+            "topic": "",
+            "understand": None,
+            "see": None,
+            "test": None,
+        }
+        client = FakeClient(fake_response(payload))
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(client)
+        self.assertIn("математикаға қатысты емес", ctx.exception.user_message)
+        self.assertEqual(len(client.calls), 1)
+
+    def test_refusal_and_api_errors_are_friendly(self):
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(FakeClient(fake_response(TAXI_CARD, stop_reason="refusal")))
+        self.assertIn("бас тартты", ctx.exception.user_message)
+
+        import anthropic
+        import httpx2
+
+        request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(FakeClient(anthropic.APITimeoutError(request=request)))
+        self.assertIn("уақытында жауап бермеді", ctx.exception.user_message)
+
+    @override_settings(ANTHROPIC_API_KEY="")
+    def test_missing_key(self):
+        with self.assertRaises(ai.GenerationError) as ctx:
+            ai.generate_card(
+                teacher=self.teacher, source_text="x", grade=8, language="kk", n_questions=6, difficulty="medium"
+            )
+        self.assertIn("ANTHROPIC_API_KEY", ctx.exception.user_message)
+
+    @override_settings(DAILY_GENERATION_LIMIT=2)
+    def test_daily_limit(self):
+        for _ in range(2):
+            GenerationLog.objects.create(teacher=self.teacher, model="m", ok=True)
+        client = FakeClient(fake_response(TAXI_CARD))
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(client)
+        self.assertIn("шегі", ctx.exception.user_message)
+        self.assertEqual(client.calls, [])
+
+    def test_regenerate_block_and_parallel_test(self):
+        card = make_card(self.teacher, content=ai.card_content(ai.CardOut.model_validate(TAXI_CARD)))
+        new_test = copy.deepcopy(TAXI_CARD["test"])
+        new_test[0]["question"] = "7 км жол қанша тұрады?"
+        client = FakeClient(fake_response({"test": new_test}), fake_response({"test": new_test}))
+        with mock.patch.object(ai, "_client", return_value=client):
+            block = ai.regenerate_block(teacher=self.teacher, card=card, block="test", instruction="Жеңілірек")
+            parallel = ai.generate_parallel_test(teacher=self.teacher, card=card)
+        self.assertEqual(block[0]["question"], "7 км жол қанша тұрады?")
+        self.assertEqual([x["level"] for x in parallel], ["A", "A", "B", "B", "C", "C"])
+        self.assertIn("Жеңілірек", client.calls[0]["messages"][0]["content"])
+        self.assertEqual(
+            list(GenerationLog.objects.values_list("kind", flat=True).order_by("id")),
+            [GenerationLog.Kind.BLOCK, GenerationLog.Kind.PARALLEL],
+        )
+
+
+# ---------------------------------------------------------------- Беттер
+
+
+@override_settings(ANTHROPIC_API_KEY="test-key")
+class CardPagesTests(TestCase):
+    def setUp(self):
+        self.teacher = make_teacher()
+        self.client.force_login(self.teacher)
+
+    def post_new(self, client, **overrides):
+        data = {
+            "source_text": "Шымкентте таксиге отыру 400 теңге, әр километр 150 теңге. 12 км жол қанша тұрады?",
+            "grade": 8,
+            "language": "kk",
+            "n_questions": 6,
+            "difficulty": "medium",
+            "source_ref": "",
+        }
+        data.update(overrides)
+        with mock.patch.object(ai, "_client", return_value=client):
+            return self.client.post(reverse("card_new"), data, follow=True)
+
+    def test_taxi_card_generated_and_checked(self):
+        response = self.post_new(FakeClient(fake_response(TAXI_CARD)))
+        card = Card.objects.get()
+        self.assertRedirects(response, reverse("card_detail", args=[card.pk]))
+        self.assertEqual(card.author, self.teacher)
+        self.assertEqual(card.status, Card.Status.DRAFT)
+        self.assertEqual(card.answer_check, Card.AnswerCheck.OK)
+        self.assertEqual(card.content["understand"]["final_answer"], "2200 теңге")
+        self.assertEqual(card.generation_logs.count(), 1)
+        self.assertContains(response, "2200 теңге")
+        self.assertContains(response, "тексерілді")
+        self.assertContains(response, "мұғалім әлі бекітпеді")
+
+    def test_wrong_answer_shows_mismatch(self):
+        wrong = copy.deepcopy(TAXI_CARD)
+        wrong["understand"]["final_answer"] = "2600 теңге"
+        response = self.post_new(FakeClient(fake_response(wrong)))
+        self.assertEqual(Card.objects.get().answer_check, Card.AnswerCheck.MISMATCH)
+        self.assertContains(response, "сәйкес емес")
+
+    def test_generation_error_keeps_form_and_shows_message(self):
+        response = self.post_new(FakeClient(fake_response("{bad"), fake_response("{bad")))
+        self.assertEqual(Card.objects.count(), 0)
+        self.assertContains(response, "талапқа сай болмады")
+        self.assertContains(response, "Шымкентте таксиге отыру")
+
+    def test_form_validation(self):
+        response = self.post_new(FakeClient(), source_text="", n_questions=12)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Бұл өрісті толтырыңыз")
+        self.assertEqual(Card.objects.count(), 0)
+
+    def test_other_teacher_card_is_404(self):
+        other = make_teacher("other@mail.kz", "Басқа мұғалім")
+        card = make_card(other)
+        self.assertEqual(self.client.get(reverse("card_detail", args=[card.pk])).status_code, 404)
+
+    def test_new_card_page_requires_login(self):
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("card_new")).status_code, 302)
+
+    def test_api_key_never_in_html(self):
+        card = make_card(self.teacher, content=TAXI_CARD)
+        for url in (reverse("card_new"), reverse("card_detail", args=[card.pk]), reverse("dashboard")):
+            self.assertNotContains(self.client.get(url), "test-key")

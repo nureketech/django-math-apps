@@ -7,6 +7,8 @@ urlpatterns = [
     path("", views.home, name="home"),
     path("register/", views.register, name="register"),
     path("dashboard/", views.dashboard, name="dashboard"),
+    path("cards/new/", views.card_new, name="card_new"),
+    path("cards/<int:pk>/", views.card_detail, name="card_detail"),
     # Мұғалімнің кіруі (Django auth)
     path(
         "accounts/login/",

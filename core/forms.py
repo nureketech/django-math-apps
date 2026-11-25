@@ -103,6 +103,61 @@ class PasswordResetForm(auth_forms.PasswordResetForm):
     )
 
 
+class CardCreateForm(forms.Form):
+    """F2: есеп мәтіні немесе тақырып; сынып, тіл, тест саны, күрделілік, дереккөз."""
+
+    source_text = forms.CharField(
+        label="Есеп немесе тақырып",
+        max_length=2000,
+        error_messages={**REQUIRED, "max_length": "Мәтін тым ұзын (ең көбі 2000 таңба)."},
+        widget=forms.Textarea(
+            attrs={
+                "class": "input min-h-36 resize-y",
+                "rows": 5,
+                "placeholder": "Мысалы: Шымкентте таксиге отыру 400 теңге, әр километр 150 теңге. "
+                "12 км жол қанша тұрады?\n\nНемесе тек тақырып: «Сызықтық функция»",
+            }
+        ),
+    )
+    grade = forms.TypedChoiceField(
+        label="Сынып",
+        coerce=int,
+        initial=8,
+        choices=[(g, f"{g}-сынып") for g in range(5, 12)],
+        error_messages=REQUIRED,
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+    language = forms.ChoiceField(
+        label="Карточка тілі",
+        initial="kk",
+        choices=[("kk", "Қазақ тілі"), ("ru", "Орыс тілі")],
+        error_messages=REQUIRED,
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+    n_questions = forms.TypedChoiceField(
+        label="Тест сұрақтарының саны",
+        coerce=int,
+        initial=6,
+        choices=[(n, str(n)) for n in range(5, 11)],
+        error_messages=REQUIRED,
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+    difficulty = forms.ChoiceField(
+        label="Күрделілігі",
+        initial="medium",
+        choices=[("basic", "Базалық"), ("medium", "Орта"), ("advanced", "Жоғары")],
+        error_messages=REQUIRED,
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+    source_ref = forms.CharField(
+        label="Дереккөз (міндетті емес)",
+        max_length=300,
+        required=False,
+        help_text="Есепті оқулықтан алсаңыз, атауы мен бетін жазыңыз.",
+        widget=text_input("Мысалы: Алгебра 8, Әбілқасымова А., 2024, 56-бет"),
+    )
+
+
 class SetPasswordForm(auth_forms.SetPasswordForm):
     error_messages = {"password_mismatch": "Құпиясөздер бірдей емес."}
     new_password1 = forms.CharField(

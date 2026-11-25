@@ -30,7 +30,7 @@
           <a href="{% url 'dashboard' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-slate-900{% endif %}">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
           {% block nav_extra %}{% endblock %}
           <span class="mx-2 h-6 w-px bg-slate-200" aria-hidden="true"></span>
-          <span class="flex items-center gap-2 px-2 text-sm text-slate-600">{% icon "user-circle" "size-5 text-slate-400" %}<span class="max-w-48 truncate">{{ user.profile.full_name|default:user.email }}</span></span>
+          <span class="flex items-center gap-2 px-2 text-sm text-slate-600">{% icon "user-circle" "size-5 text-slate-400" %}<span class="max-w-48 truncate">{{ user|display_name }}</span></span>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}
             <button type="submit" class="btn btn-ghost">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
           </form>
@@ -49,7 +49,7 @@
     <div id="mobile-menu" x-show="open" x-cloak x-transition.opacity.duration.200ms class="border-t border-slate-200 bg-white px-4 py-3 md:hidden">
       <nav class="flex flex-col gap-1" aria-label="{% translate 'Мобильді мәзір' %}">
         {% if user.is_authenticated %}
-          <p class="px-4 py-2 text-sm text-slate-500">{{ user.profile.full_name|default:user.email }}</p>
+          <p class="px-4 py-2 text-sm text-slate-500">{{ user|display_name }}</p>
           <a href="{% url 'dashboard' %}" class="btn btn-ghost justify-start">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}
             <button type="submit" class="btn btn-ghost w-full justify-start">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>

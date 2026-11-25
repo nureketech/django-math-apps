@@ -29,9 +29,11 @@ class TeacherProfile(models.Model):
 
 
 def teacher_name(user):
-    """Мұғалімнің аты-жөні (профиль болмаса — email)."""
-    profile = getattr(user, "profile", None)
-    return profile.full_name if profile else user.email or user.username
+    """Мұғалімнің аты-жөні (профиль болмаса — email немесе логин)."""
+    try:
+        return user.profile.full_name
+    except (AttributeError, TeacherProfile.DoesNotExist):
+        return user.email or user.username
 
 
 class Card(models.Model):

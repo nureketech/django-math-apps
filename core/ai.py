@@ -1,0 +1,530 @@
+"""Claude API арқылы карточка жасау (ТЗ, 5-бөлім).
+
+ЖИ еркін мәтін жазбайды: қатаң JSON қайтарады (structured outputs), сервер оны Pydantic-пен
+тексереді. Жарамсыз болса, қатесін көрсетіп бір рет қайта сұрайды. Кілт тек серверде.
+"""
+
+import json
+import logging
+import time
+from typing import Literal, Union
+
+import anthropic
+from django.conf import settings
+from django.utils import timezone
+from pydantic import BaseModel, Field, ValidationError
+
+from .models import Card, GenerationLog
+
+logger = logging.getLogger(__name__)
+
+# Модель қауіпсіздік сүзгісімен бас тартса, API сұранысты қосалқы модельде өзі қайталайды.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+TIMEOUT_SECONDS = 120
+MAX_TOKENS = 16000
+
+
+class GenerationError(Exception):
+    """Мұғалімге көрсетілетін түсінікті қате."""
+
+    def __init__(self, user_message, detail=""):
+        super().__init__(user_message)
+        self.user_message = user_message
+        self.detail = detail or user_message
+
+
+# ---------------------------------------------------------------- JSON схемасы
+
+
+class Check(BaseModel):
+    expression: str = Field(
+        description="Есептеуге болатын сандық өрнек: тек сандар, + - * / ** жақшалар және sqrt(). "
+        "Айнымалы, теңдік белгісі, өлшем бірлігі болмайды. Мысалы: 150*12+400"
+    )
+    expected: float = Field(description="Өрнектің мәні")
+
+
+class Step(BaseModel):
+    text: str = Field(description="Шешім қадамы; формулалар $...$ ішінде")
+    why: str = Field(description="«Неге?» деген сұраққа бір сөйлемдік жауап")
+
+
+class Understand(BaseModel):
+    steps: list[Step] = Field(min_length=3, max_length=7)
+    final_answer: str = Field(description="Нақты соңғы жауап, өлшем бірлігімен")
+    check: Check | None = Field(description="Жауап сандық болса — тексеру өрнегі, әйтпесе null")
+    common_mistakes: list[str] = Field(min_length=2, max_length=3)
+
+
+class LifeExample(BaseModel):
+    title: str
+    text: str
+
+
+class GraphPoint(BaseModel):
+    x: float
+    y: float
+    label: str
+
+
+class FunctionGraphData(BaseModel):
+    functions: list[str] = Field(
+        min_length=1, max_length=3, description="x айнымалысы бар Python өрнектері: 150*x+400, x**2-4, sqrt(x)"
+    )
+    x_range: list[float] = Field(min_length=2, max_length=2)
+    y_range: list[float] = Field(min_length=2, max_length=2)
+    points: list[GraphPoint]
+    x_label: str = Field(description="x осінің өлшем бірлігі немесе атауы, мысалы «км»")
+    y_label: str = Field(description="y осінің өлшем бірлігі немесе атауы, мысалы «₸»")
+
+
+class GeoPoint(BaseModel):
+    name: str
+    x: float
+    y: float
+
+
+class Segment(BaseModel):
+    a: str = Field(description="Бірінші нүктенің аты")
+    b: str = Field(description="Екінші нүктенің аты")
+    label: str = Field(description="Кесінді жазуы, мысалы «5 м»; керек болмаса бос жол")
+
+
+class Circle(BaseModel):
+    center: str
+    r: float
+
+
+class GeoLabel(BaseModel):
+    text: str
+    x: float
+    y: float
+
+
+class RightAngle(BaseModel):
+    a: str
+    vertex: str
+    b: str
+
+
+class GeometryData(BaseModel):
+    points: list[GeoPoint] = Field(min_length=1)
+    segments: list[Segment]
+    circles: list[Circle]
+    labels: list[GeoLabel]
+    right_angles: list[RightAngle]
+
+
+class NumberPoint(BaseModel):
+    x: float
+    label: str
+    filled: bool = Field(description="true — нүкте кіреді (боялған), false — кірмейді (бос)")
+
+
+class Interval(BaseModel):
+    start: float | None = Field(description="Басы; null — минус шексіздік")
+    end: float | None = Field(description="Соңы; null — плюс шексіздік")
+    start_closed: bool
+    end_closed: bool
+
+
+class NumberLineData(BaseModel):
+    range: list[float] = Field(min_length=2, max_length=2)
+    points: list[NumberPoint]
+    intervals: list[Interval]
+
+
+class BarChartData(BaseModel):
+    labels: list[str] = Field(min_length=1, max_length=12)
+    values: list[float] = Field(min_length=1, max_length=12)
+    unit: str = Field(description="Мәндердің өлшем бірлігі, мысалы «₸» немесе «%»")
+
+
+class FunctionGraphVisual(BaseModel):
+    type: Literal["function_graph"]
+    caption: str
+    data: FunctionGraphData
+
+
+class GeometryVisual(BaseModel):
+    type: Literal["geometry"]
+    caption: str
+    data: GeometryData
+
+
+class NumberLineVisual(BaseModel):
+    type: Literal["number_line"]
+    caption: str
+    data: NumberLineData
+
+
+class BarChartVisual(BaseModel):
+    type: Literal["bar_chart"]
+    caption: str
+    data: BarChartData
+
+
+class NoVisual(BaseModel):
+    type: Literal["none"]
+    caption: str
+
+
+Visual = Union[FunctionGraphVisual, GeometryVisual, NumberLineVisual, BarChartVisual, NoVisual]
+
+
+class See(BaseModel):
+    life_examples: list[LifeExample] = Field(min_length=1, max_length=2)
+    visual: Visual
+
+
+class Question(BaseModel):
+    level: Literal["A", "B", "C"] = Field(description="Деңгей латын әрпімен: A — базалық, B — орта, C — жоғары")
+    question: str
+    options: list[str] = Field(min_length=4, max_length=4)
+    correct_index: int = Field(ge=0, le=3, description="Дұрыс нұсқаның нөмірі (0-ден бастап)")
+    explanation: str
+    check: Check | None = Field(description="Дұрыс нұсқа сандық болса — тексеру өрнегі, әйтпесе null")
+
+
+class CardOut(BaseModel):
+    error: str | None = Field(
+        description="Есеп түсініксіз, қате немесе математикаға қатысы жоқ болса — себебі; әйтпесе null"
+    )
+    title: str
+    grade: int
+    section: Literal["algebra", "geometry"]
+    topic: str
+    understand: Understand | None
+    see: See | None
+    test: list[Question] | None
+
+
+class UnderstandOut(BaseModel):
+    understand: Understand
+
+
+class SeeOut(BaseModel):
+    see: See
+
+
+class TestOut(BaseModel):
+    test: list[Question]
+
+
+BLOCK_SCHEMAS = {"understand": UnderstandOut, "see": SeeOut, "test": TestOut}
+
+# ---------------------------------------------------------------- Промпттар
+
+SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжірибелі математика мұғалімісің. Мұғалім берген есеп немесе тақырып бойынша «Түсін – Көр – Тексер» әдісімен оқу карточкасын жаса.
+
+Ережелер:
+1. Тіл: {language}. Сынып: {grade}. Барлық мәтін осы сынып оқушысына түсінікті болсын.
+2. Түсін: шешімді 3–7 қадамға бөл, әр қадамға «неге?» деген бір сөйлем жаз. Соңғы жауапты нақты бер. Сандық жауап болса, check өрісіне есептеуге болатын өрнек пен мәнін жаз. Оқушылар жиі жіберетін 2–3 қатені жаз.
+3. Көр: 1–2 өмірлік мысалды Қазақстан өмірінен ал (теңге, дүкен, такси, құрылыс, спорт, ауыл шаруашылығы). Ойдан шығарылған статистика мен факті жазба. Визуалды тек visual өрісі арқылы, рұқсат етілген типтермен бер.
+4. Тексер: {n} сұрақ құрастыр, А, В, С деңгейлеріне бөл. Әр сұрақта 4 нұсқа, біреуі ғана дұрыс. Қате нұсқалар типтік қателерге негізделсін. Әр сұраққа қысқа түсіндірме жаз.
+5. Формулаларды LaTeX түрінде $...$ ішінде жаз.
+6. Есеп түсініксіз, қате немесе математикаға қатысы жоқ болса, error өрісіне себебін жаз да, карточка жасама.
+7. Тек схемаға сай JSON қайтар, басқа мәтін жазба.
+
+Қосымша талаптар:
+8. Күрделілік: {difficulty}. Сынып бағдарламасынан аспа.
+9. check.expression — тек сандар, + - * / ** жақшалар және sqrt() бар өрнек; айнымалы, теңдік белгісі, өлшем бірлігі болмасын. check.expected — сол өрнектің мәні. Тест сұрағындағы check дұрыс нұсқадағы санды тексереді. Жауапты міндетті түрде қайта есептеп шық.
+10. Әр сұрақта дұрыс нұсқа біреу ғана болсын, оның орны сұрақтан сұраққа өзгеріп отырсын. level мәні латын әрпімен: "A", "B" немесе "C"; сұрақтар A-дан C-ға қарай реттелсін, үш деңгей де болсын.
+11. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. Визуал қажет болмаса, type = "none".
+12. title — карточканың қысқа атауы (тақырып пен өмірлік жағдай), topic — оқу бағдарламасындағы тақырып атауы, section — algebra немесе geometry, grade = {grade}."""
+
+USER_PROMPT = """Есеп немесе тақырып:
+{source_text}
+
+Тест сұрақтарының саны: {n}"""
+
+RETRY_PROMPT = """Жауабың тексеруден өтпеді. Қателер:
+{errors}
+
+Барлық ережені сақтап, түзетілген толық JSON қайтар."""
+
+BLOCK_PROMPT = """Төмендегі карточканың «{block_name}» блогын қайта жаса: жаңа, сапалырақ нұсқа керек. Қалған блоктарға сай болсын.
+{extra}
+Қазіргі карточка (JSON):
+{card_json}
+
+Тек «{block_key}» өрісі бар JSON қайтар."""
+
+PARALLEL_PROMPT = """Зерттеуге арналған кейінгі тест керек. Төмендегі тесттің параллель нұсқасын жаса: сұрақтар саны ({n}), реті және әр сұрақтың деңгейі дәл сондай болсын, тақырып пен күрделілік сақталсын, бірақ сандар мен жағдайлар басқа болсын. Әр сұрақта 4 нұсқа, біреуі ғана дұрыс, check өрісін толтыр.
+
+Тақырып: {topic}
+Бастапқы тест (JSON):
+{test_json}
+
+Тек «test» өрісі бар JSON қайтар."""
+
+BLOCK_NAMES = {"understand": "Түсін", "see": "Көр", "test": "Тексер"}
+LANGUAGE_NAMES = {"kk": "қазақ тілі", "ru": "орыс тілі"}
+DIFFICULTY_NAMES = {"basic": "базалық", "medium": "орта", "advanced": "жоғары"}
+
+INVALID_MESSAGE = "ЖИ жауабы талапқа сай болмады. Есепті нақтырақ жазып, қайта көріңіз."
+
+
+def system_prompt(*, language, grade, n, difficulty):
+    return SYSTEM_PROMPT.format(
+        language=LANGUAGE_NAMES.get(language, language),
+        grade=grade,
+        n=n,
+        difficulty=DIFFICULTY_NAMES.get(difficulty, difficulty),
+    )
+
+
+# ---------------------------------------------------------------- Тексеру (Pydantic-тен тыс)
+
+
+def _check_test(questions, n):
+    problems = []
+    if len(questions) != n:
+        problems.append(f"test массивінде {n} сұрақ болуы керек, ал {len(questions)} сұрақ бар.")
+    if n >= 3 and {q.level for q in questions} != {"A", "B", "C"}:
+        problems.append("Тестте A, B, C үш деңгейі де болуы керек.")
+    for i, q in enumerate(questions, 1):
+        if len({opt.strip() for opt in q.options}) != 4:
+            problems.append(f"{i}-сұрақтың нұсқалары қайталанбауы керек.")
+    return problems
+
+
+def _check_see(see):
+    problems = []
+    visual = see.visual
+    if visual.type == "bar_chart" and len(visual.data.labels) != len(visual.data.values):
+        problems.append("bar_chart: labels пен values саны бірдей болуы керек.")
+    if visual.type == "geometry":
+        names = {p.name for p in visual.data.points}
+        for s in visual.data.segments:
+            if s.a not in names or s.b not in names:
+                problems.append(f"geometry: {s.a}{s.b} кесіндісінің нүктесі points ішінде жоқ.")
+    if visual.type == "function_graph":
+        data = visual.data
+        if data.x_range[0] >= data.x_range[1] or data.y_range[0] >= data.y_range[1]:
+            problems.append("function_graph: x_range және y_range өсу ретімен жазылуы керек.")
+    return problems
+
+
+def validate_card(card, n):
+    if card.error:
+        return []
+    problems = []
+    if card.understand is None or card.see is None or card.test is None:
+        return ["error null болса, understand, see және test толтырылуы керек."]
+    problems += _check_test(card.test, n)
+    problems += _check_see(card.see)
+    return problems
+
+
+# ---------------------------------------------------------------- Claude API шақыру
+
+
+def _client():
+    if not settings.ANTHROPIC_API_KEY:
+        raise GenerationError(
+            "ЖИ әлі бапталмаған: .env файлына ANTHROPIC_API_KEY жазылмаған. Әкімшіге хабарласыңыз.",
+            "ANTHROPIC_API_KEY is empty",
+        )
+    return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=TIMEOUT_SECONDS, max_retries=1)
+
+
+def _create(client, system, messages, schema):
+    return client.beta.messages.create(
+        model=settings.ANTHROPIC_MODEL,
+        max_tokens=MAX_TOKENS,
+        system=system,
+        messages=messages,
+        output_config={
+            "format": {"type": "json_schema", "schema": schema},
+            "effort": settings.ANTHROPIC_EFFORT,
+        },
+        betas=[FALLBACK_BETA],
+        fallbacks="default",
+    )
+
+
+def _response_text(response):
+    return "".join(block.text for block in response.content if getattr(block, "type", None) == "text")
+
+
+def _api_error_message(exc):
+    if isinstance(exc, anthropic.APITimeoutError):
+        return "ЖИ уақытында жауап бермеді. Бір минуттан кейін қайта көріңіз."
+    if isinstance(exc, anthropic.APIConnectionError):
+        return "ЖИ қызметіне қосылу мүмкін болмады. Интернет байланысын тексеріңіз."
+    if isinstance(exc, anthropic.AuthenticationError):
+        return "ЖИ кілті жарамсыз. Әкімшіге хабарласыңыз."
+    if isinstance(exc, anthropic.RateLimitError):
+        return "Қазір сұраныс тым көп. Бір минуттан кейін қайта көріңіз."
+    return "ЖИ қызметі уақытша қолжетімсіз. Біраз уақыттан кейін қайта көріңіз."
+
+
+def _run(*, teacher, card, kind, system, user_text, schema_cls, validate):
+    """Claude-ты шақырады, жауапты тексереді, жарамсыз болса бір рет қайта сұрайды.
+
+    Әр генерация GenerationLog-қа бір жол болып жазылады (күнделік шектеу осы бойынша саналады).
+    """
+    started = time.monotonic()
+    log = GenerationLog(teacher=teacher, card=card, kind=kind, model=settings.ANTHROPIC_MODEL)
+    try:
+        client = _client()
+        schema = anthropic.transform_schema(schema_cls)
+        messages = [{"role": "user", "content": user_text}]
+        for attempt in (1, 2):
+            try:
+                response = _create(client, system, messages, schema)
+            except anthropic.APIError as exc:
+                raise GenerationError(_api_error_message(exc), f"{type(exc).__name__}: {exc}") from exc
+
+            usage = getattr(response, "usage", None)
+            log.tokens_in += getattr(usage, "input_tokens", 0) or 0
+            log.tokens_out += getattr(usage, "output_tokens", 0) or 0
+            log.model = getattr(response, "model", None) or log.model
+
+            if response.stop_reason == "refusal":
+                raise GenerationError(
+                    "ЖИ бұл сұранысты орындаудан бас тартты. Есепті басқаша жазып көріңіз.", "stop_reason=refusal"
+                )
+            text = _response_text(response)
+            try:
+                if response.stop_reason == "max_tokens":
+                    raise ValueError("Жауап тым ұзын болып, үзіліп қалды. Мәтінді қысқарт.")
+                result = schema_cls.model_validate_json(text)
+                problems = validate(result)
+                if problems:
+                    raise ValueError("\n".join(problems))
+            except ValueError as exc:  # pydantic.ValidationError да ValueError
+                details = str(exc)[:3000]
+                logger.warning("AI response invalid (attempt %s): %s", attempt, details)
+                if attempt == 2:
+                    raise GenerationError(INVALID_MESSAGE, details) from exc
+                messages = messages + [
+                    {"role": "assistant", "content": text or "{}"},
+                    {"role": "user", "content": RETRY_PROMPT.format(errors=details)},
+                ]
+                continue
+
+            log.ok = True
+            return result, log
+    except GenerationError as exc:
+        log.error = exc.detail[:5000]
+        raise
+    except Exception as exc:  # күтпеген қате: мұғалімге техникалық мәтін көрсетпейміз
+        logger.exception("AI generation failed")
+        log.error = f"{type(exc).__name__}: {exc}"[:5000]
+        raise GenerationError("Карточка жасау кезінде күтпеген қате шықты. Қайта көріңіз.", log.error) from exc
+    finally:
+        log.duration_ms = int((time.monotonic() - started) * 1000)
+        log.save()
+
+
+# ---------------------------------------------------------------- Күнделік шектеу
+
+
+def generations_today(user):
+    start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    return GenerationLog.objects.filter(teacher=user, created_at__gte=start).count()
+
+
+def check_daily_limit(user):
+    if generations_today(user) >= settings.DAILY_GENERATION_LIMIT:
+        raise GenerationError(
+            f"Бүгінгі генерация шегі ({settings.DAILY_GENERATION_LIMIT}) таусылды. Ертең қайта көріңіз.",
+            "daily limit reached",
+        )
+
+
+# ---------------------------------------------------------------- Жария функциялар
+
+
+def generate_card(*, teacher, source_text, grade, language, n_questions, difficulty):
+    """Жаңа карточканың мазмұнын жасайды. Қайтарады: (CardOut, GenerationLog)."""
+    check_daily_limit(teacher)
+    system = system_prompt(language=language, grade=grade, n=n_questions, difficulty=difficulty)
+    user_text = USER_PROMPT.format(source_text=source_text.strip(), n=n_questions)
+    card, log = _run(
+        teacher=teacher,
+        card=None,
+        kind=GenerationLog.Kind.CARD,
+        system=system,
+        user_text=user_text,
+        schema_cls=CardOut,
+        validate=lambda c: validate_card(c, n_questions),
+    )
+    if card.error:
+        log.ok = False
+        log.error = f"model error: {card.error}"[:5000]
+        log.save(update_fields=["ok", "error"])
+        raise GenerationError(f"ЖИ карточка жасамады: {card.error}", card.error)
+    return card, log
+
+
+def card_content(card_out):
+    """CardOut → Card.content (5-бөлімдегі JSON)."""
+    return card_out.model_dump(include={"title", "grade", "section", "topic", "understand", "see", "test"})
+
+
+def regenerate_block(*, teacher, card: Card, block, instruction=""):
+    """Карточканың бір блогын (understand / see / test) қайта жасайды. Қайтарады: блоктың dict-і."""
+    if block not in BLOCK_SCHEMAS:
+        raise ValueError(block)
+    check_daily_limit(teacher)
+    n = len(card.questions) or 6
+    system = system_prompt(language=card.language, grade=card.grade, n=n, difficulty=card.difficulty)
+    extra = f"Мұғалімнің тілегі: {instruction.strip()}\n" if instruction.strip() else ""
+    user_text = BLOCK_PROMPT.format(
+        block_name=BLOCK_NAMES[block],
+        block_key=block,
+        extra=extra,
+        card_json=json.dumps(card.content, ensure_ascii=False),
+    )
+
+    def validate(result):
+        if block == "test":
+            return _check_test(result.test, n)
+        if block == "see":
+            return _check_see(result.see)
+        return []
+
+    result, _log = _run(
+        teacher=teacher,
+        card=card,
+        kind=GenerationLog.Kind.BLOCK,
+        system=system,
+        user_text=user_text,
+        schema_cls=BLOCK_SCHEMAS[block],
+        validate=validate,
+    )
+    return result.model_dump()[block]
+
+
+def generate_parallel_test(*, teacher, card: Card):
+    """Зерттеу режиміне: сол деңгейдегі, басқа сандармен параллель тест. Қайтарады: сұрақтар тізімі."""
+    check_daily_limit(teacher)
+    questions = card.questions
+    n = len(questions)
+    system = system_prompt(language=card.language, grade=card.grade, n=n, difficulty=card.difficulty)
+    user_text = PARALLEL_PROMPT.format(
+        n=n, topic=card.topic or card.title, test_json=json.dumps(questions, ensure_ascii=False)
+    )
+    levels = [q.get("level") for q in questions]
+
+    def validate(result):
+        problems = []
+        if len(result.test) != n:
+            problems.append(f"test массивінде {n} сұрақ болуы керек.")
+        elif [q.level for q in result.test] != levels:
+            problems.append(f"Сұрақтар деңгейі дәл осы ретпен болуы керек: {', '.join(levels)}.")
+        return problems
+
+    result, _log = _run(
+        teacher=teacher,
+        card=card,
+        kind=GenerationLog.Kind.PARALLEL,
+        system=system,
+        user_text=user_text,
+        schema_cls=TestOut,
+        validate=validate,
+    )
+    return result.model_dump()["test"]
