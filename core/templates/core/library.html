@@ -1,0 +1,61 @@
+{% extends "core/base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Ортақ кітапхана" %}{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+  <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="page-title">{% translate "Ортақ кітапхана" %}</h1>
+      <p class="mt-2 text-slate-600">{% translate "Басқа мұғалімдер тексеріп, бекіткен карточкалар. Ұнағанын өзіңізге көшіріп, сыныпқа беріңіз." %}</p>
+    </div>
+  </div>
+
+  {# Сүзгілер: бет қайта жүктелмей жұмыс істейді (HTMX) #}
+  <form id="library-filters" method="get" action="{% url 'library' %}" role="search"
+        hx-get="{% url 'library' %}" hx-target="#library-results" hx-push-url="true" hx-indicator="#library-loading"
+        hx-trigger="input changed delay:350ms from:#lib-q, change from:select, submit"
+        class="panel mt-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))]">
+    <label class="relative sm:col-span-2 lg:col-span-1">
+      <span class="sr-only">{% translate "Іздеу" %}</span>
+      <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">{% icon "magnifying-glass" %}</span>
+      <input id="lib-q" type="search" name="q" value="{{ filters.q }}" placeholder="{% translate 'Іздеу: тақырып, есеп…' %}" class="input pl-10" autocomplete="off">
+    </label>
+    <label><span class="sr-only">{% translate "Сынып" %}</span>
+      <select name="grade" class="input">
+        <option value="">{% translate "Барлық сынып" %}</option>
+        {% for g in grades %}<option value="{{ g }}" {% if filters.grade == g|stringformat:"s" %}selected{% endif %}>{{ g }}-{% translate "сынып" %}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sr-only">{% translate "Бөлім" %}</span>
+      <select name="section" class="input">
+        <option value="">{% translate "Барлық бөлім" %}</option>
+        {% for value, label in sections %}<option value="{{ value }}" {% if filters.section == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sr-only">{% translate "Тақырып" %}</span>
+      <select name="topic" class="input">
+        <option value="">{% translate "Барлық тақырып" %}</option>
+        {% for t in topics %}<option value="{{ t }}" {% if filters.topic == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sr-only">{% translate "Тіл" %}</span>
+      <select name="language" class="input">
+        <option value="">{% translate "Барлық тіл" %}</option>
+        {% for value, label in languages %}<option value="{{ value }}" {% if filters.language == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label><span class="sr-only">{% translate "Реті" %}</span>
+      <select name="sort" class="input">
+        <option value="new" {% if filters.sort == "new" %}selected{% endif %}>{% translate "Жаңалары" %}</option>
+        <option value="popular" {% if filters.sort == "popular" %}selected{% endif %}>{% translate "Көп көшірілгені" %}</option>
+      </select>
+    </label>
+    <noscript><button type="submit" class="btn btn-primary">{% translate "Іздеу" %}</button></noscript>
+  </form>
+
+  <div class="relative mt-6">
+    <div id="library-loading" class="htmx-indicator pointer-events-none absolute inset-x-0 -top-3 z-10 h-1 overflow-hidden rounded-full bg-indigo-100"><div class="h-full w-1/3 animate-pulse rounded-full bg-indigo-500"></div></div>
+    <div id="library-results">{% include "core/partials/library_results.html" %}</div>
+  </div>
+</div>
+{% endblock %}

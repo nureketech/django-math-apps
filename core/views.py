@@ -1,6 +1,8 @@
+import copy
 import csv
 import json
 import re
+from urllib.parse import urlencode
 
 import qrcode
 from django.conf import settings
@@ -8,7 +10,9 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import F
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,7 +22,7 @@ from qrcode.image.svg import SvgPathImage
 
 from . import ai, checker, forms
 from .forms import CardCreateForm, RegisterForm
-from .models import Assignment, Attempt, Card, SurveyResponse, TeacherProfile
+from .models import Assignment, Attempt, Card, Report, SurveyResponse, TeacherProfile
 
 User = get_user_model()
 
@@ -268,6 +272,158 @@ def card_delete(request, pk):
     card.delete()
     messages.success(request, "Карточка жойылды")
     return redirect("dashboard")
+
+
+# ======================================================================== Ортақ кітапхана (F9)
+
+LIBRARY_PAGE_SIZE = 24
+
+
+def library_queryset():
+    """Кітапханада тек бекітілген әрі жарияланған карточкалар көрінеді."""
+    return Card.objects.filter(status=Card.Status.APPROVED, is_public=True).select_related("author__profile")
+
+
+def search_cards(cards, query):
+    """Іздеу. SQLite кириллицаның бас/кіші әрпін ажыратады, сондықтан Python-да салыстырамыз."""
+    words = query.casefold().split()
+    if not words:
+        return list(cards)
+    found = []
+    for card in cards:
+        text = f"{card.title} {card.topic} {card.source_text}".casefold()
+        if all(word in text for word in words):
+            found.append(card)
+    return found
+
+
+@login_required
+def library(request):
+    params = request.GET
+    qs = library_queryset()
+    topics = sorted(set(qs.exclude(topic="").values_list("topic", flat=True)), key=str.casefold)
+
+    grade = params.get("grade", "")
+    if grade.isdigit() and 5 <= int(grade) <= 11:
+        qs = qs.filter(grade=int(grade))
+    else:
+        grade = ""
+    section = params.get("section", "") if params.get("section") in Card.Section.values else ""
+    if section:
+        qs = qs.filter(section=section)
+    language = params.get("language", "") if params.get("language") in Card.Language.values else ""
+    if language:
+        qs = qs.filter(language=language)
+    topic = params.get("topic", "") if params.get("topic") in topics else ""
+    if topic:
+        qs = qs.filter(topic=topic)
+    sort = "popular" if params.get("sort") == "popular" else "new"
+    qs = qs.order_by("-copies_count", "-updated_at") if sort == "popular" else qs.order_by("-updated_at")
+    query = params.get("q", "").strip()[:100]
+
+    page = Paginator(search_cards(qs, query), LIBRARY_PAGE_SIZE).get_page(params.get("page"))
+    filters = {"q": query, "grade": grade, "section": section, "language": language, "topic": topic, "sort": sort}
+    query_string = urlencode({k: v for k, v in filters.items() if v and not (k == "sort" and v == "new")})
+    context = {
+        "page": page,
+        "filters": filters,
+        "topics": topics,
+        "query_string": query_string,
+        "grades": range(5, 12),
+        "sections": Card.Section.choices,
+        "languages": Card.Language.choices,
+        "total": page.paginator.count,
+    }
+    template = "core/partials/library_results.html" if request.headers.get("HX-Request") else "core/library.html"
+    return render(request, template, context)
+
+
+def visible_card(request, pk):
+    """Кітапханадағы карточка (немесе өз карточкасы). Қалғаны — 404."""
+    card = get_object_or_404(Card.objects.select_related("author__profile", "copied_from"), pk=pk)
+    if card.author_id != request.user.id and not (card.is_public and card.is_approved):
+        raise Http404
+    return card
+
+
+@login_required
+def library_detail(request, pk):
+    card = visible_card(request, pk)
+    already_reported = card.reports.filter(reporter=request.user, resolved=False).exists()
+    return render(
+        request,
+        "core/library_detail.html",
+        card_context(card, blocks=BLOCKS, is_own=card.author_id == request.user.id, already_reported=already_reported),
+    )
+
+
+@login_required
+@require_POST
+def library_copy(request, pk):
+    original = visible_card(request, pk)
+    if original.author_id == request.user.id:
+        messages.info(request, "Бұл — өзіңіздің карточкаңыз.")
+        return redirect("card_detail", pk=original.pk)
+    with transaction.atomic():
+        card = Card.objects.create(
+            author=request.user,
+            title=original.title,
+            grade=original.grade,
+            section=original.section,
+            topic=original.topic,
+            language=original.language,
+            difficulty=original.difficulty,
+            source_text=original.source_text,
+            source_ref=original.source_ref,
+            content=copy.deepcopy(original.content),
+            answer_check=original.answer_check,
+            status=Card.Status.DRAFT,
+            copied_from=original,
+        )
+        Card.objects.filter(pk=original.pk).update(copies_count=F("copies_count") + 1)
+    messages.success(request, "Карточка көшірілді. Енді оны өзгертіп, бекітіп, сыныпқа бере аласыз.")
+    return redirect("card_detail", pk=card.pk)
+
+
+@login_required
+@require_POST
+def library_report(request, pk):
+    card = visible_card(request, pk)
+    reason = request.POST.get("reason", "").strip()[:1000]
+    if not reason:
+        messages.error(request, "Шағымның себебін жазыңыз.")
+    elif card.reports.filter(reporter=request.user, resolved=False).exists():
+        messages.info(request, "Сіз бұл карточкаға бұрын шағым жібергенсіз. Әкімші қарап жатыр.")
+    else:
+        Report.objects.create(card=card, reporter=request.user, reason=reason)
+        messages.success(request, "Шағым жіберілді. Әкімші қарайды.")
+    return redirect("library_detail", pk=card.pk)
+
+
+@login_required
+@require_POST
+def card_publish(request, pk):
+    card = own_card(request, pk)
+    if not card.is_approved:
+        messages.error(request, "Кітапханаға тек бекітілген карточка жарияланады.")
+    elif request.POST.get("rights") != "on":
+        messages.error(request, "Жариялау үшін «Бұл материалды таратуға құқығым бар» белгісін қойыңыз.")
+    else:
+        card.is_public = True
+        card.rights_confirmed = True
+        card.save(update_fields=["is_public", "rights_confirmed", "updated_at"])
+        messages.success(request, "Карточка ортақ кітапханаға жарияланды")
+    return redirect("card_detail", pk=card.pk)
+
+
+@login_required
+@require_POST
+def card_unpublish(request, pk):
+    card = own_card(request, pk)
+    card.is_public = False
+    card.save(update_fields=["is_public", "updated_at"])
+    messages.success(request, "Карточка кітапханадан алынды")
+    return redirect("card_detail", pk=card.pk)
 
 
 # ======================================================================== Сыныпқа беру (F6)

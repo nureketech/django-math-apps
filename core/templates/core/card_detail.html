@@ -17,6 +17,9 @@
 
   <h1 class="page-title mt-3" data-math>{{ card.title }}</h1>
   {% if card.topic %}<p class="mt-1 text-slate-500">{{ card.topic }}</p>{% endif %}
+  {% if card.copied_from %}
+    <p class="no-projector mt-2 flex items-center gap-1.5 text-sm text-slate-500">{% icon "document-duplicate" "size-4" %}{% translate "Кітапханадан көшірілген. Түпнұсқа авторы:" %} {{ card.copied_from.author|display_name }}</p>
+  {% endif %}
 
   <div id="card-status">{% include "core/partials/card_status.html" %}</div>
 

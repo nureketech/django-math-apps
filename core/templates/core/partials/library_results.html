@@ -1,0 +1,25 @@
+{% load i18n ui %}<p class="mb-4 text-sm text-slate-500" aria-live="polite">{% translate "Табылды:" %} <b class="text-slate-700">{{ total }}</b> {% translate "карточка" %}</p>
+{% if page.object_list %}
+  <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    {% for card in page.object_list %}{% include "core/partials/library_tile.html" %}{% endfor %}
+  </div>
+  {% if page.has_other_pages %}
+  <nav class="mt-8 flex items-center justify-center gap-2" aria-label="{% translate 'Беттер' %}">
+    {% if page.has_previous %}<a class="btn btn-secondary" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.previous_page_number }}" hx-get="{% url 'library' %}?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.previous_page_number }}" hx-target="#library-results" hx-push-url="true">{% icon "chevron-left" %}{% translate "Алдыңғы" %}</a>{% endif %}
+    <span class="px-3 text-sm text-slate-600">{{ page.number }} / {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="btn btn-secondary" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.next_page_number }}" hx-get="{% url 'library' %}?{{ query_string }}{% if query_string %}&{% endif %}page={{ page.next_page_number }}" hx-target="#library-results" hx-push-url="true">{% translate "Келесі" %}{% icon "chevron-right" %}</a>{% endif %}
+  </nav>
+  {% endif %}
+{% else %}
+  <div class="panel flex flex-col items-center px-6 py-14 text-center">
+    <span class="grid size-16 place-items-center rounded-3xl bg-indigo-50 text-indigo-600">{% icon "building-library" "size-8" %}</span>
+    {% if filters.q or filters.grade or filters.section or filters.topic or filters.language %}
+      <h2 class="mt-5 text-xl font-bold text-slate-900">{% translate "Ештеңе табылмады" %}</h2>
+      <p class="mt-2 max-w-md text-slate-600">{% translate "Сүзгілерді өзгертіп немесе басқа сөзбен іздеп көріңіз." %}</p>
+      <a href="{% url 'library' %}" class="btn btn-secondary mt-6">{% translate "Сүзгілерді тазалау" %}</a>
+    {% else %}
+      <h2 class="mt-5 text-xl font-bold text-slate-900">{% translate "Кітапхана әзірге бос" %}</h2>
+      <p class="mt-2 max-w-md text-slate-600">{% translate "Карточкаңызды бекітіп, «Кітапханаға жариялау» батырмасын басыңыз — оны басқа мұғалімдер де қолдана алады." %}</p>
+    {% endif %}
+  </div>
+{% endif %}

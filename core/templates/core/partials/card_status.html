@@ -26,7 +26,34 @@
   {% else %}
     <a href="{% url 'card_share' card.pk %}" class="btn btn-primary">{% icon "qr-code" %}{% translate "Сыныпқа беру" %}</a>
   {% endif %}
-  <span class="btn btn-secondary cursor-not-allowed opacity-50" title="{% translate '5-кезеңде қосылады' %}" aria-disabled="true">{% icon "building-library" %}{% translate "Кітапханаға жариялау" %}</span>
+  {% if not card.is_approved %}
+    <span class="btn btn-secondary cursor-not-allowed opacity-50" title="{% translate 'Алдымен карточканы бекітіңіз' %}" aria-disabled="true">{% icon "building-library" %}{% translate "Кітапханаға жариялау" %}</span>
+  {% elif card.is_public %}
+    <a href="{% url 'library_detail' card.pk %}" class="badge bg-violet-50 py-2 text-sm text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100">{% icon "globe-alt" "size-4" %}{% translate "Кітапханада" %} · {{ card.copies_count }} {% translate "рет көшірілді" %}</a>
+    <form method="post" action="{% url 'card_unpublish' card.pk %}">{% csrf_token %}
+      <button type="submit" class="btn btn-ghost text-sm text-slate-500">{% translate "Кітапханадан алу" %}</button>
+    </form>
+  {% else %}
+    <div x-data="{ open: false }">
+      <button type="button" class="btn btn-secondary" @click="open = true">{% icon "building-library" %}{% translate "Кітапханаға жариялау" %}</button>
+      <div x-show="open" x-cloak class="fixed inset-0 z-[65] grid place-items-center bg-slate-900/40 p-4" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-labelledby="publish-title">
+        <form method="post" action="{% url 'card_publish' card.pk %}" class="panel w-full max-w-md animate-pop-in space-y-4 p-6" x-data="{ agree: false }">
+          {% csrf_token %}
+          <h2 id="publish-title" class="text-xl font-bold text-slate-900">{% translate "Кітапханаға жариялау" %}</h2>
+          <p class="text-slate-600">{% translate "Карточканы басқа мұғалімдер көріп, өздеріне көшіре алады. Оны кез келген уақытта кітапханадан алып тастай аласыз." %}</p>
+          {% if not card.source_ref %}<p class="flex gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">{% icon "information-circle" "size-5" %}{% translate "Есепті оқулықтан алсаңыз, «Дереккөз» көрсетілмеген. Авторлық құқықты сақтау үшін жаңа есеп қолданыңыз немесе дереккөзді жазыңыз." %}</p>{% endif %}
+          <label class="flex items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+            <input type="checkbox" name="rights" class="mt-0.5 size-5 rounded accent-indigo-600" x-model="agree">
+            <span class="font-semibold text-slate-800">{% translate "Бұл материалды таратуға құқығым бар" %}</span>
+          </label>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn btn-secondary" @click="open = false">{% translate "Болдырмау" %}</button>
+            <button type="submit" class="btn btn-primary" :disabled="!agree">{% icon "globe-alt" %}{% translate "Жариялау" %}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% endif %}
   <button type="button" class="btn btn-secondary" @click="toggle()">{% icon "arrows-pointing-out" %}{% translate "Проектор режимі" %}</button>
   <form method="post" action="{% url 'card_delete' card.pk %}" class="ml-auto" @submit="if (!confirm('{% translate "Карточканы жоясыз ба? Бұл әрекетті қайтару мүмкін емес." %}')) $event.preventDefault()">{% csrf_token %}
     <button type="submit" class="btn btn-ghost text-rose-600 hover:bg-rose-50 hover:text-rose-700">{% icon "trash" %}{% translate "Жою" %}</button>

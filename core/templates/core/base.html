@@ -29,6 +29,7 @@
       <nav class="hidden items-center gap-1 md:flex" aria-label="{% translate 'Негізгі мәзір' %}">
         {% if user.is_authenticated %}
           <a href="{% url 'dashboard' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-slate-900{% endif %}">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
+          <a href="{% url 'library' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'library' or request.resolver_match.url_name == 'library_detail' %}bg-slate-100 text-slate-900{% endif %}">{% icon "building-library" %}{% translate "Кітапхана" %}</a>
           {% block nav_extra %}{% endblock %}
           <span class="mx-2 h-6 w-px bg-slate-200" aria-hidden="true"></span>
           <span class="flex items-center gap-2 px-2 text-sm text-slate-600">{% icon "user-circle" "size-5 text-slate-400" %}<span class="max-w-48 truncate">{{ user|display_name }}</span></span>
@@ -52,6 +53,7 @@
         {% if user.is_authenticated %}
           <p class="px-4 py-2 text-sm text-slate-500">{{ user|display_name }}</p>
           <a href="{% url 'dashboard' %}" class="btn btn-ghost justify-start">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
+          <a href="{% url 'library' %}" class="btn btn-ghost justify-start">{% icon "building-library" %}{% translate "Кітапхана" %}</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}
             <button type="submit" class="btn btn-ghost w-full justify-start">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
           </form>

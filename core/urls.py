@@ -15,6 +15,13 @@ urlpatterns = [
     path("cards/<int:pk>/block/<str:block>/edit/", views.card_block_edit, name="card_block_edit"),
     path("cards/<int:pk>/block/<str:block>/regenerate/", views.card_block_regenerate, name="card_block_regenerate"),
     path("cards/<int:pk>/share/", views.card_share, name="card_share"),
+    path("cards/<int:pk>/publish/", views.card_publish, name="card_publish"),
+    path("cards/<int:pk>/unpublish/", views.card_unpublish, name="card_unpublish"),
+    # Ортақ кітапхана
+    path("library/", views.library, name="library"),
+    path("library/<int:pk>/", views.library_detail, name="library_detail"),
+    path("library/<int:pk>/copy/", views.library_copy, name="library_copy"),
+    path("library/<int:pk>/report/", views.library_report, name="library_report"),
     # Тапсырмалар және нәтижелер (мұғалім)
     path("assignments/<int:pk>/", views.assignment_detail, name="assignment_detail"),
     path("assignments/<int:pk>/toggle/", views.assignment_toggle, name="assignment_toggle"),

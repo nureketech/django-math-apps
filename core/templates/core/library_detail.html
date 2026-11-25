@@ -1,0 +1,82 @@
+{% extends "core/base.html" %}
+{% load static i18n ui %}
+{% block title %}{{ card.title }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/jsxgraph/jsxgraph.css' %}">
+{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
+<script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+  <a href="{% url 'library' %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800">{% icon "arrow-left" "size-4" %}{% translate "Ортақ кітапхана" %}</a>
+
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    <span class="badge bg-indigo-50 text-indigo-700">{{ card.grade }}-{% translate "сынып" %}</span>
+    <span class="badge bg-slate-100 text-slate-600">{{ card.get_section_display }}</span>
+    <span class="badge bg-slate-100 text-slate-600">{{ card.get_language_display }}</span>
+    <span class="badge bg-slate-100 text-slate-600">{{ card.get_difficulty_display }}</span>
+    {% include "core/partials/check_badge.html" with status=card.answer_check %}
+    <span class="badge bg-violet-50 text-violet-700">{% icon "document-duplicate" "size-3.5" %}{{ card.copies_count }} {% translate "рет көшірілді" %}</span>
+  </div>
+  <h1 class="page-title mt-3" data-math>{{ card.title }}</h1>
+  {% if card.topic %}<p class="mt-1 text-slate-500">{{ card.topic }}</p>{% endif %}
+
+  <div class="mt-5 flex flex-wrap items-center gap-3">
+    <div class="flex items-center gap-3 rounded-2xl bg-white px-4 py-2.5 shadow-sm ring-1 ring-slate-200/70">
+      <span class="grid size-9 place-items-center rounded-full bg-indigo-100 font-bold text-indigo-700">{{ card.author|display_name|slice:":1" }}</span>
+      <div class="text-sm"><p class="font-semibold text-slate-800">{{ card.author|display_name }}</p>{% if card.author.profile %}<p class="text-slate-500">{{ card.author.profile.school }}, {{ card.author.profile.city }}</p>{% endif %}</div>
+    </div>
+    {% if is_own %}
+      <a href="{% url 'card_detail' card.pk %}" class="btn btn-secondary">{% icon "pencil-square" %}{% translate "Өз карточкаңызды ашу" %}</a>
+    {% else %}
+      <form method="post" action="{% url 'library_copy' card.pk %}">{% csrf_token %}
+        <button type="submit" class="btn btn-primary">{% icon "document-duplicate" %}{% translate "Өзіме көшіру" %}</button>
+      </form>
+      {% if not already_reported %}
+      <div x-data="{ open: false }">
+        <button type="button" class="btn btn-ghost text-slate-500" @click="open = true">{% icon "flag" %}{% translate "Шағым" %}</button>
+        <div x-show="open" x-cloak class="fixed inset-0 z-[65] grid place-items-center bg-slate-900/40 p-4" @keydown.escape.window="open = false" @click.self="open = false" role="dialog" aria-modal="true" aria-labelledby="report-title">
+          <form method="post" action="{% url 'library_report' card.pk %}" class="panel w-full max-w-md animate-pop-in space-y-4 p-6">
+            {% csrf_token %}
+            <h2 id="report-title" class="text-xl font-bold text-slate-900">{% translate "Шағым жіберу" %}</h2>
+            <p class="text-sm text-slate-600">{% translate "Қате, авторлық құқық бұзылуы немесе орынсыз мазмұн болса, жазыңыз. Әкімші қарайды." %}</p>
+            <label for="reason" class="label">{% translate "Себебі" %}</label>
+            <textarea id="reason" name="reason" rows="3" maxlength="1000" required class="input"></textarea>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-secondary" @click="open = false">{% translate "Болдырмау" %}</button>
+              <button type="submit" class="btn btn-danger">{% translate "Жіберу" %}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      {% else %}
+      <span class="text-sm text-slate-500">{% translate "Шағымыңыз қаралуда" %}</span>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <section class="panel mt-6 p-5 sm:p-6">
+    <h2 class="text-sm font-semibold tracking-wide text-slate-500 uppercase">{% translate "Есеп" %}</h2>
+    <p class="mt-2 text-lg whitespace-pre-line text-slate-800">{{ card.source_text }}</p>
+    {% if card.source_ref %}<p class="mt-3 text-sm text-slate-500">{% translate "Дереккөз:" %} {{ card.source_ref }}</p>{% endif %}
+  </section>
+
+  <div x-data="tabs" class="mt-8">
+    <div role="tablist" aria-label="{% translate 'Карточка блоктары' %}" class="grid grid-cols-3 gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-slate-200/70" @keydown.right.prevent="move(1)" @keydown.left.prevent="move(-1)">
+      <button type="button" role="tab" id="tab-understand" aria-controls="panel-understand" :aria-selected="(tab === 'understand').toString()" :tabindex="tab === 'understand' ? 0 : -1" @click="select('understand')" class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 font-semibold transition sm:text-lg" :class="tab === 'understand' ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-600 hover:bg-sky-50'">{% icon "light-bulb" "size-5" %}{% translate "Түсін" %}</button>
+      <button type="button" role="tab" id="tab-see" aria-controls="panel-see" :aria-selected="(tab === 'see').toString()" :tabindex="tab === 'see' ? 0 : -1" @click="select('see')" class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 font-semibold transition sm:text-lg" :class="tab === 'see' ? 'bg-violet-500 text-white shadow-sm' : 'text-slate-600 hover:bg-violet-50'">{% icon "eye" "size-5" %}{% translate "Көр" %}</button>
+      <button type="button" role="tab" id="tab-test" aria-controls="panel-test" :aria-selected="(tab === 'test').toString()" :tabindex="tab === 'test' ? 0 : -1" @click="select('test')" class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 font-semibold transition sm:text-lg" :class="tab === 'test' ? 'bg-emerald-500 text-white shadow-sm' : 'text-slate-600 hover:bg-emerald-50'">{% icon "check-badge" "size-5" %}{% translate "Тексер" %}</button>
+    </div>
+    <section id="panel-understand" role="tabpanel" aria-labelledby="tab-understand" x-show="tab === 'understand'" class="panel mt-4 p-5 sm:p-6">{% include "core/partials/understand_view.html" with u=c.understand show_checks=False %}</section>
+    <section id="panel-see" role="tabpanel" aria-labelledby="tab-see" x-show="tab === 'see'" x-cloak class="panel mt-4 p-5 sm:p-6">{% include "core/partials/see_view.html" with s=c.see %}</section>
+    <section id="panel-test" role="tabpanel" aria-labelledby="tab-test" x-show="tab === 'test'" x-cloak class="panel mt-4 p-5 sm:p-6">{% include "core/partials/test_view.html" with questions=c.test %}</section>
+  </div>
+
+  <p class="mt-6 flex items-center gap-2 text-sm text-slate-500">{% icon "cpu-chip" "size-5" %}{% translate "ЖИ көмегімен жасалды, мұғалім тексерді:" %} {{ card.author|display_name }}</p>
+</div>
+{% endblock %}

@@ -14,15 +14,15 @@ from .tests import make_card, make_teacher
 
 
 def taxi_card(author, **kwargs):
-    card = Card(
-        author=author,
-        title=TAXI_CARD["title"],
-        grade=8,
-        topic=TAXI_CARD["topic"],
-        source_text="Таксиге отыру 400 теңге, әр км 150 теңге. 12 км қанша тұрады?",
-        content=ai.card_content(ai.CardOut.model_validate(TAXI_CARD)),
+    fields = {
+        "title": TAXI_CARD["title"],
+        "grade": 8,
+        "topic": TAXI_CARD["topic"],
+        "source_text": "Таксиге отыру 400 теңге, әр км 150 теңге. 12 км қанша тұрады?",
+        "content": ai.card_content(ai.CardOut.model_validate(TAXI_CARD)),
         **kwargs,
-    )
+    }
+    card = Card(author=author, **fields)
     views.apply_check(card)
     card.save()
     return card
