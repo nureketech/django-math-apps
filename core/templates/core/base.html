@@ -1,0 +1,95 @@
+{% load static i18n ui %}<!DOCTYPE html>
+<html lang="kk" class="h-full scroll-smooth">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4f46e5">
+  <title>{% block title %}{% translate "Түсін – Көр – Тексер" %}{% endblock %} · ТүсінМат</title>
+  <link rel="icon" href="{% static 'core/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'vendor/inter/inter.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
+  {% block head %}{% endblock %}
+  <script defer src="{% static 'vendor/htmx/htmx.min.js' %}"></script>
+  <script defer src="{% static 'core/app.js' %}"></script>
+  {% block scripts %}{% endblock %}
+  <script defer src="{% static 'vendor/alpine/alpine.min.js' %}"></script>
+</head>
+<body class="flex min-h-full flex-col" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <a href="#main" class="sr-only z-50 rounded-xl bg-white px-4 py-2 font-semibold text-indigo-700 shadow focus:not-sr-only focus:fixed focus:top-3 focus:left-3">{% translate "Негізгі мазмұнға өту" %}</a>
+
+  {% block header %}
+  <header class="sticky top-0 z-40 border-b border-slate-200/70 bg-white/85 backdrop-blur" x-data="{ open: false }" @keydown.escape.window="open = false">
+    <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <a href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'home' %}{% endif %}" class="flex items-center gap-2.5 rounded-xl">
+        <span class="grid size-9 place-items-center rounded-xl bg-indigo-600 text-white shadow-sm">{% icon "light-bulb" "size-5" %}</span>
+        <span class="text-lg font-bold tracking-tight text-slate-900">Түсін<span class="text-indigo-600">Мат</span></span>
+      </a>
+
+      <nav class="hidden items-center gap-1 md:flex" aria-label="{% translate 'Негізгі мәзір' %}">
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-slate-900{% endif %}">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
+          {% block nav_extra %}{% endblock %}
+          <span class="mx-2 h-6 w-px bg-slate-200" aria-hidden="true"></span>
+          <span class="flex items-center gap-2 px-2 text-sm text-slate-600">{% icon "user-circle" "size-5 text-slate-400" %}<span class="max-w-48 truncate">{{ user.profile.full_name|default:user.email }}</span></span>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+            <button type="submit" class="btn btn-ghost">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
+          </form>
+        {% else %}
+          <a href="{% url 'login' %}" class="btn btn-ghost">{% translate "Кіру" %}</a>
+          <a href="{% url 'register' %}" class="btn btn-primary">{% translate "Тіркелу" %}</a>
+        {% endif %}
+      </nav>
+
+      <button type="button" class="btn btn-ghost -mr-2 px-2.5 md:hidden" @click="open = !open" :aria-expanded="open.toString()" aria-controls="mobile-menu" aria-label="{% translate 'Мәзірді ашу' %}">
+        <span x-show="!open">{% icon "bars-3" "size-6" %}</span>
+        <span x-show="open" x-cloak>{% icon "x-mark" "size-6" %}</span>
+      </button>
+    </div>
+
+    <div id="mobile-menu" x-show="open" x-cloak x-transition.opacity.duration.200ms class="border-t border-slate-200 bg-white px-4 py-3 md:hidden">
+      <nav class="flex flex-col gap-1" aria-label="{% translate 'Мобильді мәзір' %}">
+        {% if user.is_authenticated %}
+          <p class="px-4 py-2 text-sm text-slate-500">{{ user.profile.full_name|default:user.email }}</p>
+          <a href="{% url 'dashboard' %}" class="btn btn-ghost justify-start">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+            <button type="submit" class="btn btn-ghost w-full justify-start">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
+          </form>
+        {% else %}
+          <a href="{% url 'login' %}" class="btn btn-ghost justify-start">{% icon "arrow-right-end-on-rectangle" %}{% translate "Кіру" %}</a>
+          <a href="{% url 'register' %}" class="btn btn-primary">{% translate "Тіркелу" %}</a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+  {% endblock %}
+
+  <main id="main" class="flex-1">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block footer %}
+  <footer class="mt-16 border-t border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:px-6 lg:px-8">
+      <p>ТүсінМат · {% translate "«Түсін – Көр – Тексер» әдісі" %}</p>
+      <p>{% translate "Математика мұғалімдеріне арналған тегін платформа" %}</p>
+    </div>
+  </footer>
+  {% endblock %}
+
+  {# Қысқа хабарламалар (toast) #}
+  {% for message in messages %}<template data-toast data-level="{{ message.tags }}">{{ message }}</template>{% endfor %}
+  <div x-data="toaster" @toast.window="add($event.detail)" class="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end" aria-live="polite" role="status">
+    <template x-for="t in items" :key="t.id">
+      <div x-show="t.visible" x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="translate-y-3 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" x-transition:leave="transition duration-200 ease-in" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
+           class="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-lg">
+        <span class="mt-0.5" :class="t.level === 'error' ? 'text-rose-300' : (t.level === 'warning' ? 'text-amber-300' : 'text-emerald-300')">
+          <span x-show="t.level === 'error' || t.level === 'warning'">{% icon "exclamation-triangle-solid" "size-5" %}</span>
+          <span x-show="t.level !== 'error' && t.level !== 'warning'">{% icon "check-circle-solid" "size-5" %}</span>
+        </span>
+        <p class="flex-1 text-[15px] font-medium" x-text="t.message"></p>
+        <button type="button" class="-m-1 rounded-lg p-1 text-slate-400 hover:text-white" @click="remove(t.id)" aria-label="{% translate 'Жабу' %}">{% icon "x-mark" "size-4" %}</button>
+      </div>
+    </template>
+  </div>
+</body>
+</html>

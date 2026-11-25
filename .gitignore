@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# Secrets
+.env
+
+# Tailwind CLI binary (django-tailwind-cli downloads it)
+.django_tailwind_cli/
+tailwindcss-*
+
+# Claude Code жергілікті баптаулары
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

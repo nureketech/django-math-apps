@@ -1,0 +1,19 @@
+{% extends "core/base.html" %}
+{% load i18n ui %}
+{% block content %}
+<div class="relative overflow-hidden">
+  <div class="pointer-events-none absolute inset-x-0 -top-40 -z-10 flex justify-center" aria-hidden="true">
+    <div class="h-80 w-[46rem] rounded-full bg-gradient-to-tr from-sky-200 via-violet-200 to-emerald-200 opacity-50 blur-3xl"></div>
+  </div>
+  <div class="mx-auto flex max-w-md flex-col px-4 py-10 sm:py-16">
+    <div class="mb-6 text-center">
+      <h1 class="page-title">{% block auth_title %}{% endblock %}</h1>
+      {% block auth_subtitle %}{% endblock %}
+    </div>
+    <div class="panel animate-pop-in p-6 sm:p-8">
+      {% block auth_body %}{% endblock %}
+    </div>
+    {% block auth_after %}{% endblock %}
+  </div>
+</div>
+{% endblock %}

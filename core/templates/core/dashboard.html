@@ -1,0 +1,74 @@
+{% extends "core/base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Менің карточкаларым" %}{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <p class="text-slate-500">{% translate "Сәлеметсіз бе," %} {{ user.profile.full_name|default:user.email }}!</p>
+      <h1 class="page-title mt-1">{% translate "Менің карточкаларым" %}</h1>
+    </div>
+    {% include "core/partials/new_card_button.html" %}
+  </div>
+
+  {# Қысқа статистика #}
+  <dl class="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div class="panel p-5"><dt class="text-sm text-slate-500">{% translate "Карточкалар" %}</dt><dd class="mt-1 text-3xl font-bold text-slate-900">{{ cards|length }}</dd></div>
+    <div class="panel p-5"><dt class="text-sm text-slate-500">{% translate "Бекітілген" %}</dt><dd class="mt-1 text-3xl font-bold text-emerald-600">{{ approved_count }}</dd></div>
+    <div class="panel p-5"><dt class="text-sm text-slate-500">{% translate "Тапсырмалар" %}</dt><dd class="mt-1 text-3xl font-bold text-indigo-600">{{ assignments|length }}</dd></div>
+    <div class="panel p-5"><dt class="text-sm text-slate-500">{% translate "Бүгінгі генерация" %}</dt><dd class="mt-1 text-3xl font-bold text-slate-900">{{ generations_today }}<span class="text-lg font-medium text-slate-400"> / {{ daily_limit }}</span></dd></div>
+  </dl>
+
+  {# Карточкалар #}
+  <section class="mt-10" aria-labelledby="cards-title">
+    <h2 id="cards-title" class="sr-only">{% translate "Карточкалар тізімі" %}</h2>
+    {% if cards %}
+      <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {% for card in cards %}
+          {% include "core/partials/card_tile.html" %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="panel flex flex-col items-center px-6 py-14 text-center">
+        <span class="grid size-16 place-items-center rounded-3xl bg-indigo-50 text-indigo-600">{% icon "rectangle-stack" "size-8" %}</span>
+        <h3 class="mt-5 text-xl font-bold text-slate-900">{% translate "Әзірге карточка жоқ" %}</h3>
+        <p class="mt-2 max-w-md text-slate-600">{% translate "Есепті немесе тақырыпты жазыңыз — ЖИ алғашқы карточкаңызды бір минутта жасайды." %}</p>
+        <div class="mt-6">{% include "core/partials/new_card_button.html" %}</div>
+      </div>
+    {% endif %}
+  </section>
+
+  {# Берілген тапсырмалар #}
+  <section class="mt-12" aria-labelledby="assign-title">
+    <h2 id="assign-title" class="text-xl font-bold text-slate-900">{% translate "Берілген тапсырмалар" %}</h2>
+    {% if assignments %}
+      <div class="panel mt-4 overflow-x-auto">
+        <table class="w-full min-w-[36rem] text-left">
+          <thead class="border-b border-slate-200 text-sm text-slate-500">
+            <tr>
+              <th scope="col" class="px-5 py-3 font-semibold">{% translate "Код" %}</th>
+              <th scope="col" class="px-5 py-3 font-semibold">{% translate "Сынып" %}</th>
+              <th scope="col" class="px-5 py-3 font-semibold">{% translate "Карточка" %}</th>
+              <th scope="col" class="px-5 py-3 font-semibold">{% translate "Режим" %}</th>
+              <th scope="col" class="px-5 py-3 font-semibold">{% translate "Күйі" %}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for a in assignments %}
+            <tr>
+              <td class="px-5 py-3 font-mono font-bold tracking-widest text-indigo-700">{{ a.code }}</td>
+              <td class="px-5 py-3">{{ a.class_label }}</td>
+              <td class="px-5 py-3 text-slate-600">{{ a.card.title }}</td>
+              <td class="px-5 py-3 text-slate-600">{{ a.get_mode_display }}</td>
+              <td class="px-5 py-3">{% if a.is_open %}<span class="badge bg-emerald-50 text-emerald-700">{% translate "Ашық" %}</span>{% else %}<span class="badge bg-slate-100 text-slate-600">{% translate "Жабық" %}</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="mt-3 text-slate-500">{% translate "Карточканы бекіткен соң, оны сыныпқа QR-код арқылы бере аласыз." %}</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

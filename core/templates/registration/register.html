@@ -1,0 +1,22 @@
+{% extends "registration/auth_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Тіркелу" %}{% endblock %}
+{% block auth_title %}{% translate "Мұғалім ретінде тіркелу" %}{% endblock %}
+{% block auth_subtitle %}<p class="mt-2 text-slate-600">{% translate "Тегін. Оқушылар тіркелмейді — олар QR-код арқылы кіреді." %}</p>{% endblock %}
+{% block auth_body %}
+<form method="post" class="space-y-5" novalidate>
+  {% csrf_token %}
+  {% include "core/partials/field.html" with field=form.full_name %}
+  <div class="grid gap-5 sm:grid-cols-2">
+    {% include "core/partials/field.html" with field=form.school %}
+    {% include "core/partials/field.html" with field=form.city %}
+  </div>
+  {% include "core/partials/field.html" with field=form.email %}
+  {% include "core/partials/field.html" with field=form.password1 %}
+  {% include "core/partials/field.html" with field=form.password2 %}
+  <button type="submit" class="btn btn-primary w-full">{% icon "sparkles" %}{% translate "Тіркелу" %}</button>
+</form>
+{% endblock %}
+{% block auth_after %}
+<p class="mt-6 text-center text-slate-600">{% translate "Аккаунтыңыз бар ма?" %} <a href="{% url 'login' %}" class="font-semibold text-indigo-600 hover:text-indigo-700">{% translate "Кіру" %}</a></p>
+{% endblock %}

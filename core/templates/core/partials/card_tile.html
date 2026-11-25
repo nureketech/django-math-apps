@@ -1,0 +1,19 @@
+{% load i18n ui %}<article class="panel flex flex-col p-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
+  <div class="flex flex-wrap items-center gap-2">
+    <span class="badge bg-indigo-50 text-indigo-700">{{ card.grade }}-{% translate "сынып" %}</span>
+    {% if card.is_approved %}
+      <span class="badge bg-emerald-50 text-emerald-700">{% icon "check-circle-solid" "size-3.5" %}{{ card.get_status_display }}</span>
+    {% else %}
+      <span class="badge bg-amber-50 text-amber-700">{{ card.get_status_display }}</span>
+    {% endif %}
+    {% if card.answer_check == "mismatch" %}
+      <span class="badge bg-rose-50 text-rose-700">{{ card.get_answer_check_display }}</span>
+    {% endif %}
+    {% if card.is_public %}
+      <span class="badge bg-violet-50 text-violet-700">{% icon "globe-alt" "size-3.5" %}{% translate "Кітапханада" %}</span>
+    {% endif %}
+  </div>
+  <h3 class="mt-3 text-lg leading-snug font-bold text-slate-900">{{ card.title }}</h3>
+  {% if card.topic %}<p class="mt-1 text-sm text-slate-500">{{ card.topic }} · {{ card.get_section_display }}</p>{% endif %}
+  <p class="mt-auto pt-4 text-xs text-slate-400">{% translate "Өзгертілді:" %} {{ card.updated_at|date:"d.m.Y H:i" }}</p>
+</article>

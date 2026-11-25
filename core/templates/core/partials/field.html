@@ -1,0 +1,6 @@
+{% load ui %}<div>
+  <label for="{{ field.id_for_label }}" class="label">{{ field.label }}</label>
+  {{ field|field_class }}
+  {% if field.help_text and not field.errors %}<p class="help-text">{{ field.help_text }}</p>{% endif %}
+  {% for error in field.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+</div>

@@ -1,0 +1,111 @@
+{% extends "core/base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Математиканы түсінікті ету" %}{% endblock %}
+{% block content %}
+{# Hero #}
+<section class="relative overflow-hidden">
+  <div class="pointer-events-none absolute inset-x-0 -top-48 -z-10 flex justify-center" aria-hidden="true">
+    <div class="h-[28rem] w-[60rem] rounded-full bg-gradient-to-tr from-sky-200 via-violet-200 to-emerald-200 opacity-60 blur-3xl"></div>
+  </div>
+  <div class="mx-auto max-w-7xl px-4 pt-12 pb-16 sm:px-6 sm:pt-20 lg:px-8 lg:pt-24">
+    <div class="mx-auto max-w-3xl text-center">
+      <p class="mb-5 inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1 text-[13px] font-semibold text-indigo-700 shadow-sm ring-1 ring-indigo-100 sm:text-sm">
+        {% icon "sparkles" "size-4" %}{% translate "Жасанды интеллект + мұғалім тәжірибесі" %}
+      </p>
+      <h1 class="text-4xl leading-tight font-extrabold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
+        {% translate "Математиканы" %} <span class="bg-gradient-to-r from-sky-500 via-violet-500 to-emerald-500 bg-clip-text text-transparent">{% translate "түсінікті" %}</span> {% translate "етейік" %}
+      </h1>
+      <p class="mx-auto mt-6 max-w-2xl text-lg text-slate-600 sm:text-xl">
+        {% translate "Есепті немесе тақырыпты жазыңыз — ЖИ бір минутта «Түсін – Көр – Тексер» карточкасын жасайды: қадамдық шешім, өмірлік мысал, график және деңгейлік тест. Сіз тексеріп, оқушыларға QR-код арқылы бересіз." %}
+      </p>
+      <div class="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard' %}" class="btn btn-primary btn-lg w-full sm:w-auto">{% translate "Менің карточкаларым" %}{% icon "arrow-right" %}</a>
+        {% else %}
+          <a href="{% url 'register' %}" class="btn btn-primary btn-lg w-full sm:w-auto">{% translate "Бастау" %}{% icon "arrow-right" %}</a>
+          <a href="{% url 'login' %}" class="btn btn-secondary btn-lg w-full sm:w-auto">{% translate "Кіру" %}</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+{# Әдіс #}
+<section class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8" aria-labelledby="method-title">
+  <div class="mb-10 text-center">
+    <h2 id="method-title" class="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">{% translate "«Түсін – Көр – Тексер» әдісі" %}</h2>
+    <p class="mt-3 text-lg text-slate-600">{% translate "Әр карточка үш блоктан тұрады және әрқашан осы ретпен көрсетіледі." %}</p>
+  </div>
+  <div class="grid gap-6 md:grid-cols-3">
+    <article class="panel group p-6 transition duration-300 hover:-translate-y-1 hover:shadow-md">
+      <div class="mb-5 flex items-center gap-3">
+        <span class="grid size-12 place-items-center rounded-2xl bg-sky-500 text-white shadow-sm">{% icon "light-bulb" "size-6" %}</span>
+        <div><p class="text-sm font-semibold text-sky-600">1</p><h3 class="text-xl font-bold text-slate-900">{% translate "Түсін" %}</h3></div>
+      </div>
+      <p class="text-slate-600">{% translate "Қадамдық шешім: әр қадамда «неге?» деген түсіндірме, нақты жауап және оқушылар жиі жіберетін қателер." %}</p>
+    </article>
+    <article class="panel group p-6 transition duration-300 hover:-translate-y-1 hover:shadow-md">
+      <div class="mb-5 flex items-center gap-3">
+        <span class="grid size-12 place-items-center rounded-2xl bg-violet-500 text-white shadow-sm">{% icon "eye" "size-6" %}</span>
+        <div><p class="text-sm font-semibold text-violet-600">2</p><h3 class="text-xl font-bold text-slate-900">{% translate "Көр" %}</h3></div>
+      </div>
+      <p class="text-slate-600">{% translate "Қазақстан өмірінен мысал — теңге, дүкен, такси, құрылыс — және интерактивті график немесе сызба." %}</p>
+    </article>
+    <article class="panel group p-6 transition duration-300 hover:-translate-y-1 hover:shadow-md">
+      <div class="mb-5 flex items-center gap-3">
+        <span class="grid size-12 place-items-center rounded-2xl bg-emerald-500 text-white shadow-sm">{% icon "check-badge" "size-6" %}</span>
+        <div><p class="text-sm font-semibold text-emerald-600">3</p><h3 class="text-xl font-bold text-slate-900">{% translate "Тексер" %}</h3></div>
+      </div>
+      <p class="text-slate-600">{% translate "А, В, С деңгейлі тест. Оқушы телефоннан тапсырады, нәтиже мұғалім экранында бірден шығады." %}</p>
+    </article>
+  </div>
+</section>
+
+{# Демо карточкалар #}
+<section class="mx-auto mt-20 max-w-7xl px-4 sm:px-6 lg:px-8" aria-labelledby="demo-title">
+  <div class="mb-8 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+    <div>
+      <h2 id="demo-title" class="text-3xl font-bold tracking-tight text-slate-900">{% translate "Дайын карточкалар" %}</h2>
+      <p class="mt-2 text-lg text-slate-600">{% translate "Платформа қалай жұмыс істейтінін көріңіз." %}</p>
+    </div>
+  </div>
+  <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    {% for demo in demo_cards %}
+    <article class="panel group relative flex flex-col p-6 transition duration-300 hover:-translate-y-1 hover:shadow-md">
+      <div class="flex items-center justify-between">
+        <span class="badge bg-indigo-50 text-indigo-700">{{ demo.grade }}-{% translate "сынып" %}</span>
+        {% if demo.url %}<span class="text-slate-300 transition group-hover:translate-x-1 group-hover:text-indigo-500">{% icon "arrow-right" %}</span>{% endif %}
+      </div>
+      <h3 class="mt-4 text-xl font-bold text-slate-900">
+        {% if demo.url %}<a href="{{ demo.url }}" class="after:absolute after:inset-0 after:rounded-2xl">{{ demo.topic }}</a>{% else %}{{ demo.topic }}{% endif %}
+      </h3>
+      <p class="mt-2 flex-1 text-slate-600">{{ demo.situation }}</p>
+      <p class="mt-4 flex items-center gap-2 text-sm font-medium text-violet-600">{% icon demo.icon "size-4" %}{{ demo.visual }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+{# Қалай жұмыс істейді #}
+<section class="mx-auto mt-20 max-w-7xl px-4 sm:px-6 lg:px-8" aria-labelledby="how-title">
+  <div class="panel overflow-hidden">
+    <div class="grid gap-0 lg:grid-cols-2">
+      <div class="p-8 sm:p-10">
+        <h2 id="how-title" class="text-3xl font-bold tracking-tight text-slate-900">{% translate "Сабаққа 5 минутта дайындалыңыз" %}</h2>
+        <ol class="mt-8 space-y-6">
+          <li class="flex gap-4"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-600 font-bold text-white">1</span><div><p class="font-semibold text-slate-900">{% translate "Есепті жазыңыз" %}</p><p class="text-slate-600">{% translate "Оқулықтан немесе өз ойыңыздан — дереккөзін көрсетіңіз." %}</p></div></li>
+          <li class="flex gap-4"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-600 font-bold text-white">2</span><div><p class="font-semibold text-slate-900">{% translate "Тексеріп, бекітіңіз" %}</p><p class="text-slate-600">{% translate "Жауаптар серверде автоматты есептеліп тексеріледі. Кез келген блокты түзете аласыз." %}</p></div></li>
+          <li class="flex gap-4"><span class="grid size-9 shrink-0 place-items-center rounded-full bg-indigo-600 font-bold text-white">3</span><div><p class="font-semibold text-slate-900">{% translate "Сыныпқа беріңіз" %}</p><p class="text-slate-600">{% translate "QR-кодты проекторға шығарыңыз — оқушылар тіркеусіз кіріп, тест тапсырады." %}</p></div></li>
+        </ol>
+      </div>
+      <div class="flex items-center justify-center bg-gradient-to-br from-indigo-600 via-violet-600 to-sky-500 p-10 text-white">
+        <div class="max-w-sm text-center">
+          <span class="mx-auto grid size-20 place-items-center rounded-3xl bg-white/15 ring-1 ring-white/30">{% icon "qr-code" "size-10" %}</span>
+          <p class="mt-6 text-2xl font-bold">{% translate "Оқушы тек атын жазады" %}</p>
+          <p class="mt-2 text-indigo-100">{% translate "Тіркеу жоқ, телефон нөмірі мен email сұралмайды." %}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
