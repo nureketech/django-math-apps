@@ -154,7 +154,7 @@ class CheckerTests(TestCase):
 # ---------------------------------------------------------------- ai.py
 
 
-@override_settings(ANTHROPIC_API_KEY="test-key", ANTHROPIC_MODEL="claude-sonnet-5-5", DAILY_GENERATION_LIMIT=30)
+@override_settings(AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="test-key", ANTHROPIC_MODEL="claude-sonnet-5-5", DAILY_GENERATION_LIMIT=30)
 class GenerateCardTests(TestCase):
     def setUp(self):
         self.teacher = make_teacher()
@@ -390,7 +390,7 @@ class OpenAIProviderTests(TestCase):
 # ---------------------------------------------------------------- Беттер
 
 
-@override_settings(ANTHROPIC_API_KEY="test-key")
+@override_settings(AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="test-key")
 class CardPagesTests(TestCase):
     def setUp(self):
         self.teacher = make_teacher()
@@ -422,12 +422,26 @@ class CardPagesTests(TestCase):
         self.assertContains(response, "тексерілді")
         self.assertContains(response, "мұғалім әлі бекітпеді")
 
-    def test_wrong_answer_shows_mismatch(self):
+    def test_wrong_answer_twice_shows_mismatch(self):
         wrong = copy.deepcopy(TAXI_CARD)
         wrong["understand"]["final_answer"] = "2600 теңге"
-        response = self.post_new(FakeClient(fake_response(wrong)))
+        client = FakeClient(fake_response(wrong), fake_response(wrong))
+        response = self.post_new(client)
+        # Бірінші рет ЖИ-ге түзетуге қайта жіберіледі, екінші рет те қате болса — ескертумен сақталады
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("Түсін:", client.calls[1]["messages"][2]["content"])
         self.assertEqual(Card.objects.get().answer_check, Card.AnswerCheck.MISMATCH)
         self.assertContains(response, "сәйкес емес")
+
+    def test_numeric_mismatch_is_fixed_on_retry(self):
+        duplicate = copy.deepcopy(TAXI_CARD)
+        duplicate["test"][2]["options"] = ["400 + 150*8 = 1600 ₸", "1600 ₸", "1200 ₸", "550 ₸"]
+        duplicate["test"][2]["correct_index"] = 1
+        client = FakeClient(fake_response(duplicate), fake_response(TAXI_CARD))
+        self.post_new(client)
+        self.assertEqual(len(client.calls), 2)
+        self.assertIn("3-сұрақ", client.calls[1]["messages"][2]["content"])
+        self.assertEqual(Card.objects.get().answer_check, Card.AnswerCheck.OK)
 
     def test_generation_error_keeps_form_and_shows_message(self):
         response = self.post_new(FakeClient(fake_response("{bad"), fake_response("{bad")))

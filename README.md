@@ -35,7 +35,7 @@
 
    | Провайдер | `.env` | Кілт қайдан алынады |
    | --- | --- | --- |
-   | ChatGPT | `AI_PROVIDER=openai`, `OPENAI_API_KEY=...`, `OPENAI_MODEL=gpt-5-mini` | <https://platform.openai.com/api-keys> |
+   | ChatGPT | `AI_PROVIDER=openai`, `OPENAI_API_KEY=...`, `OPENAI_MODEL=gpt-5.4-mini` | <https://platform.openai.com/api-keys> |
    | Claude | `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...`, `ANTHROPIC_MODEL=claude-sonnet-5-5` | <https://console.anthropic.com> |
 
    Екеуі де ақылы (токен бойынша): бір карточка шамамен бірнеше цент тұрады. Кілтті ешкімге жібермеңіз және чатқа жазбаңыз — ол тек `.env` файлында тұрады.

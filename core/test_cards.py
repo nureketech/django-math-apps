@@ -28,7 +28,7 @@ def taxi_card(author, **kwargs):
     return card
 
 
-@override_settings(ANTHROPIC_API_KEY="test-key")
+@override_settings(AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="test-key")
 class CardPageTests(TestCase):
     def setUp(self):
         self.teacher = make_teacher()

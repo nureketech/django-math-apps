@@ -153,7 +153,7 @@ if not DEBUG:
 # ЖИ — кілттер тек серверде. AI_PROVIDER: anthropic (Claude) немесе openai (ChatGPT)
 AI_PROVIDER = (os.environ.get("AI_PROVIDER", "") or "anthropic").strip().lower()
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "") or "gpt-5-mini"
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "") or "gpt-5.4-mini"
 # Ойлайтын модельдер үшін (gpt-5, o-сериясы): low — жылдам, medium/high — баяу, бірақ мұқият
 OPENAI_REASONING_EFFORT = os.environ.get("OPENAI_REASONING_EFFORT", "") or "low"
 
@@ -162,6 +162,12 @@ ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "") or "claude-sonnet-5-5"
 # Ойлану тереңдігі: low — жылдам (60 секундқа сыю үшін), medium/high — баяу, бірақ мұқият
 ANTHROPIC_EFFORT = os.environ.get("ANTHROPIC_EFFORT", "") or "low"
 DAILY_GENERATION_LIMIT = int(os.environ.get("DAILY_GENERATION_LIMIT", "30") or 30)
+
+# Тесттерде нақты ЖИ ешқашан шақырылмайды (ақша жұмсалмайды): кілттер бос, провайдер әдепкі
+if len(sys.argv) > 1 and sys.argv[1] == "test":
+    AI_PROVIDER = "anthropic"
+    OPENAI_API_KEY = ""
+    ANTHROPIC_API_KEY = ""
 
 # Оқушы беті үшін rate limit. LocMemCache әр процесте бөлек санайды — шамамен шектеуге жеткілікті.
 CACHES = {

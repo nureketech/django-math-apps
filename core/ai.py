@@ -231,9 +231,10 @@ SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжіриб
 Қосымша талаптар:
 8. Күрделілік: {difficulty}. Сынып бағдарламасынан аспа.
 9. check.expression — тек сандар, + - * / ** жақшалар және sqrt() бар өрнек; айнымалы, теңдік белгісі, өлшем бірлігі болмасын. check.expected — сол өрнектің мәні. Тест сұрағындағы check дұрыс нұсқадағы санды тексереді. Жауапты міндетті түрде қайта есептеп шық.
-10. Әр сұрақта дұрыс нұсқа біреу ғана болсын, оның орны сұрақтан сұраққа өзгеріп отырсын. level мәні латын әрпімен: "A", "B" немесе "C"; сұрақтар A-дан C-ға қарай реттелсін, үш деңгей де болсын.
-11. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. Визуал қажет болмаса, type = "none".
-12. title — карточканың қысқа атауы (тақырып пен өмірлік жағдай), topic — оқу бағдарламасындағы тақырып атауы, section — algebra немесе geometry, grade = {grade}."""
+10. Әр сұрақта дұрыс нұсқа біреу ғана болсын, оның орны сұрақтан сұраққа өзгеріп отырсын. level мәні латын әрпімен: "A", "B" немесе "C"; сұрақтар A-дан C-ға қарай реттелсін, үш деңгей де болсын. Тест сұрақтары негізгі есепті қайталамасын: басқа сандар мен жағдайлар қолдан. Нұсқаларға тек жауаптың өзін жаз (сан мен өлшем бірлігі, мысалы «1600 ₸»): есептеу, формула немесе «=» белгісін жазба; төрт нұсқаның мәні әртүрлі болсын.
+11. Визуал түрін мазмұнға қарай таңда: функция, тәуелділік, тариф, қозғалыс (мысалы, y = kx + b, квадраттық функция) → function_graph — есепте сызықтық немесе басқа функция болса, міндетті түрде осы, functions ішінде сол функция, points ішінде есептің жауабы болатын нүкте; фигуралар, Пифагор теоремасы, аудан, периметр, бұрыштар → geometry; теңсіздік, сан аралығы, модуль → number_line; пайыз, үлес, бірнеше шаманы салыстыру, статистика → bar_chart.
+12. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. Визуал қажет болмаса, type = "none".
+13. title — карточканың қысқа атауы (тақырып пен өмірлік жағдай), topic — оқу бағдарламасындағы тақырып атауы, section — algebra немесе geometry, grade = {grade}."""
 
 USER_PROMPT = """Есеп немесе тақырып:
 {source_text}
@@ -305,6 +306,21 @@ def _check_see(see):
         data = visual.data
         if data.x_range[0] >= data.x_range[1] or data.y_range[0] >= data.y_range[1]:
             problems.append("function_graph: x_range және y_range өсу ретімен жазылуы керек.")
+    return problems
+
+
+def numeric_problems(content, parts=("answer", "questions")):
+    """checker.py тапқан сандық сәйкессіздіктер — ЖИ-ге түзетуге жіберіледі."""
+    from . import checker
+
+    result = checker.check_card(content)
+    problems = []
+    if "answer" in parts and content.get("understand") and result["answer"]["status"] == checker.MISMATCH:
+        problems.append(f"Түсін: {result['answer']['message']}. Шешімді, final_answer мен check өрісін қайта есепте.")
+    if "questions" in parts:
+        for i, q in enumerate(result["questions"], 1):
+            if q["status"] == checker.MISMATCH:
+                problems.append(f"{i}-сұрақ: {q['message']}. Нұсқаларды, correct_index пен check өрісін түзет.")
     return problems
 
 
@@ -464,9 +480,12 @@ def _api_error(exc):
     return GenerationError(message, f"{type(exc).__name__}: {exc}")
 
 
-def _run(*, teacher, card, kind, system, user_text, schema_cls, validate):
+def _run(*, teacher, card, kind, system, user_text, schema_cls, validate, soft_validate=None):
     """ЖИ-ді шақырады, жауапты тексереді, жарамсыз болса бір рет қайта сұрайды.
 
+    validate — міндетті талаптар (екінші рет те орындалмаса — қате).
+    soft_validate — жауапты сандық тексеру (checker): тек бірінші жауапта қайта сұрауға себеп болады;
+    екінші жауапта сәйкессіздік қалса, карточка «⚠ сәйкес емес» белгісімен қабылданады.
     Әр генерация GenerationLog-қа бір жол болып жазылады (күнделік шектеу осы бойынша саналады).
     """
     started = time.monotonic()
@@ -499,6 +518,8 @@ def _run(*, teacher, card, kind, system, user_text, schema_cls, validate):
                     raise ValueError("Жауап тым ұзын болып, үзіліп қалды. Мәтінді қысқарт.")
                 result = schema_cls.model_validate_json(text)
                 problems = validate(result)
+                if not problems and soft_validate and attempt == 1:
+                    problems = soft_validate(result)
                 if problems:
                     raise ValueError("\n".join(problems))
             except ValueError as exc:  # pydantic.ValidationError да ValueError
@@ -558,6 +579,7 @@ def generate_card(*, teacher, source_text, grade, language, n_questions, difficu
         user_text=user_text,
         schema_cls=CardOut,
         validate=lambda c: validate_card(c, n_questions),
+        soft_validate=lambda c: [] if c.error else numeric_problems(card_content(c)),
     )
     if card.error:
         log.ok = False
@@ -594,6 +616,12 @@ def regenerate_block(*, teacher, card: Card, block, instruction=""):
             return _check_see(result.see)
         return []
 
+    def soft_validate(result):
+        if block == "see":
+            return []
+        content = {**card.content, block: result.model_dump()[block]}
+        return numeric_problems(content, parts=("answer",) if block == "understand" else ("questions",))
+
     result, _log = _run(
         teacher=teacher,
         card=card,
@@ -602,6 +630,7 @@ def regenerate_block(*, teacher, card: Card, block, instruction=""):
         user_text=user_text,
         schema_cls=BLOCK_SCHEMAS[block],
         validate=validate,
+        soft_validate=soft_validate,
     )
     return result.model_dump()[block]
 
@@ -633,5 +662,6 @@ def generate_parallel_test(*, teacher, card: Card):
         user_text=user_text,
         schema_cls=TestOut,
         validate=validate,
+        soft_validate=lambda r: numeric_problems({"test": r.model_dump()["test"]}, parts=("questions",)),
     )
     return result.model_dump()["test"]
