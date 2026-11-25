@@ -106,4 +106,486 @@
       try { document.execCommand("copy"); done(); } finally { ta.remove(); }
     }
   };
+
+  /* ------------------------------------------------------------ Ортақ көмекшілер */
+
+  var COLORS = {
+    violet: "#8b5cf6",
+    violetDark: "#6d28d9",
+    sky: "#0ea5e9",
+    emerald: "#10b981",
+    ink: "#0f172a",
+    slate: "#64748b",
+    grid: "#e2e8f0",
+  };
+
+  function readJson(root) {
+    var s = root.querySelector('script[type="application/json"]');
+    return s ? JSON.parse(s.textContent) : null;
+  }
+
+  function deepCopy(x) {
+    return JSON.parse(JSON.stringify(x));
+  }
+
+  /* Сан: 2200 → «2 200», 4.4721 → «4,47» */
+  function fmt(v) {
+    if (v === null || v === undefined || !isFinite(v)) return "—";
+    return (Math.round(v * 100) / 100).toLocaleString("ru-RU");
+  }
+
+  /* Шкала қадамы: шамамен 10 бөлік (1, 2, 5 × 10ⁿ) */
+  function niceStep(range, parts) {
+    var raw = Math.abs(range) / (parts || 10);
+    if (!raw) return 1;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var n = raw / mag;
+    return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+  }
+
+  /* Элемент көрінгенде (өлшемі 0-ден үлкен болғанда) бір рет шақырады — жасырын қойындыда сызба бұзылмауы үшін */
+  function whenVisible(el, cb) {
+    if (el.offsetWidth > 0 && el.offsetHeight > 0) {
+      cb();
+      return;
+    }
+    var ro = new ResizeObserver(function () {
+      if (el.offsetWidth > 0 && el.offsetHeight > 0) {
+        ro.disconnect();
+        cb();
+      }
+    });
+    ro.observe(el);
+  }
+
+  /* ЖИ жазған Python өрнегін JessieCode-қа (JSXGraph-тың қауіпсіз тіліне) аудару. eval() қолданылмайды. */
+  function toJessie(expr) {
+    return String(expr)
+      .replace(/\*\*/g, "^")
+      .replace(/[·×]/g, "*")
+      .replace(/−/g, "-")
+      .replace(/\bpi\b/g, "PI")
+      .replace(/\bln\(/g, "log(");
+  }
+
+  var boardSeq = 0;
+  function makeBoard(el, bbox, extra) {
+    var JXG = window.JXG;
+    if (!el.id) el.id = "jxg-board-" + ++boardSeq;
+    JXG.Options.text.cssDefaultStyle = "font-family: 'Inter Variable', Inter, system-ui, sans-serif;";
+    JXG.Options.text.highlightCssDefaultStyle = JXG.Options.text.cssDefaultStyle;
+    JXG.Options.text.fontSize = 14;
+    return JXG.JSXGraph.initBoard(
+      el.id,
+      Object.assign(
+        {
+          boundingbox: bbox,
+          axis: false,
+          keepAspectRatio: false,
+          showCopyright: false,
+          showNavigation: false,
+          showInfobox: false,
+          pan: { enabled: false },
+          zoom: { enabled: false, wheel: false },
+        },
+        extra || {}
+      )
+    );
+  }
+
+  document.addEventListener("alpine:init", function () {
+    var Alpine = window.Alpine;
+
+    /* ---------------------------------------------------------- Қадамдық шешім */
+    Alpine.data("steps", function (total) {
+      return {
+        shown: 1,
+        total: total || 1,
+        next: function () { if (this.shown < this.total) this.shown += 1; },
+        all: function () { this.shown = this.total; },
+        reset: function () { this.shown = 1; },
+      };
+    });
+
+    /* ---------------------------------------------------------- Қойындылар */
+    Alpine.data("tabs", function () {
+      var order = ["understand", "see", "test"];
+      var initial = location.hash.slice(1);
+      return {
+        tab: order.indexOf(initial) >= 0 ? initial : "understand",
+        select: function (name) {
+          this.tab = name;
+          history.replaceState(null, "", "#" + name);
+        },
+        move: function (d) {
+          var i = (order.indexOf(this.tab) + d + order.length) % order.length;
+          this.select(order[i]);
+          var btn = document.getElementById("tab-" + order[i]);
+          if (btn) btn.focus();
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Проектор режимі */
+    Alpine.data("projector", function () {
+      return {
+        on: false,
+        init: function () {
+          var self = this;
+          document.addEventListener("fullscreenchange", function () {
+            if (!document.fullscreenElement && self.on) self.set(false);
+          });
+        },
+        set: function (v) {
+          this.on = v;
+          document.documentElement.classList.toggle("projector", v);
+        },
+        toggle: function () {
+          var v = !this.on;
+          this.set(v);
+          var root = document.documentElement;
+          if (v && root.requestFullscreen) root.requestFullscreen().catch(function () {});
+          if (!v && document.fullscreenElement) document.exitFullscreen().catch(function () {});
+          window.scrollTo({ top: 0 });
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Блок редакторы */
+    var VISUAL_DEFAULTS = {
+      function_graph: { functions: ["x"], x_range: [-5, 5], y_range: [-5, 5], points: [], x_label: "x", y_label: "y" },
+      geometry: {
+        points: [{ name: "A", x: 0, y: 0 }, { name: "B", x: 4, y: 0 }, { name: "C", x: 0, y: 3 }],
+        segments: [{ a: "A", b: "B", label: "" }, { a: "B", b: "C", label: "" }, { a: "C", b: "A", label: "" }],
+        circles: [],
+        labels: [],
+        right_angles: [{ a: "B", vertex: "A", b: "C" }],
+      },
+      number_line: { range: [-5, 5], points: [], intervals: [] },
+      bar_chart: { labels: ["А", "Б"], values: [1, 2], unit: "" },
+    };
+    var EMPTY_CHECK = function () { return { expression: "", expected: "" }; };
+
+    Alpine.data("blockEditor", function () {
+      return {
+        data: {},
+        kind: "",
+        fnText: "",
+        visualText: "",
+        init: function () {
+          var d = readJson(this.$el);
+          if (Array.isArray(d)) {
+            this.kind = "test";
+            d.forEach(function (q) {
+              if (!q.check) q.check = EMPTY_CHECK();
+              q.options = (q.options || []).concat(["", "", "", ""]).slice(0, 4);
+            });
+          } else if (d && d.steps) {
+            this.kind = "understand";
+            if (!d.check) d.check = EMPTY_CHECK();
+            d.common_mistakes = d.common_mistakes || [];
+          } else {
+            this.kind = "see";
+            d = d || {};
+            d.life_examples = d.life_examples || [];
+            d.visual = d.visual || { type: "none", caption: "" };
+            if (d.visual.type !== "none" && (!d.visual.data || typeof d.visual.data !== "object")) {
+              d.visual.data = deepCopy(VISUAL_DEFAULTS[d.visual.type]);
+            }
+          }
+          this.data = d;
+          this.syncVisualText();
+        },
+        syncVisualText: function () {
+          if (this.kind !== "see" || !this.data.visual.data) return;
+          this.fnText = (this.data.visual.data.functions || []).join("\n");
+          this.visualText = JSON.stringify(this.data.visual.data, null, 2);
+        },
+        changeVisualType: function () {
+          var t = this.data.visual.type;
+          if (t === "none") delete this.data.visual.data;
+          else this.data.visual.data = deepCopy(VISUAL_DEFAULTS[t]);
+          this.syncVisualText();
+        },
+        payload: function () {
+          var d = deepCopy(this.data);
+          if (this.kind === "see") {
+            var t = d.visual.type;
+            if (t === "function_graph") {
+              d.visual.data.functions = this.fnText.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+            } else if (t === "geometry" || t === "number_line") {
+              try { d.visual.data = JSON.parse(this.visualText); } catch (e) { d.visual.data = "__invalid__"; }
+            }
+          }
+          return JSON.stringify(d);
+        },
+        add: function (list, item) { list.push(item); },
+        remove: function (list, i) { list.splice(i, 1); },
+        move: function (list, i, d) {
+          var j = i + d;
+          if (j < 0 || j >= list.length) return;
+          var item = list.splice(i, 1)[0];
+          list.splice(j, 0, item);
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Функция графигі (жүгірткімен) */
+    Alpine.data("functionGraph", function () {
+      var board = null;
+      var fns = [];
+      return {
+        x: 0, min: 0, max: 1, step: 1, xUnit: "", yUnit: "", ready: false,
+        fmt: fmt,
+        init: function () {
+          var self = this;
+          var d = readJson(this.$el).data;
+          this.min = d.x_range[0];
+          this.max = d.x_range[1];
+          this.step = niceStep(this.max - this.min, 20);
+          this.xUnit = d.x_label || "";
+          this.yUnit = d.y_label || "";
+          this.x = d.points && d.points.length ? d.points[0].x : Math.round((this.min + this.max) / 2);
+          whenVisible(this.$refs.board, function () {
+            board = self.build(d);
+            self.ready = true; // y мәтіні сызба дайын болғанда жаңарсын
+          });
+          this.$watch("x", function () { if (board) board.update(); });
+        },
+        build: function (d) {
+          var self = this;
+          var xr = d.x_range, yr = d.y_range;
+          var px = (xr[1] - xr[0]) * 0.08, py = (yr[1] - yr[0]) * 0.1;
+          var b = makeBoard(this.$refs.board, [xr[0] - px, yr[1] + py, xr[1] + px, yr[0] - py], {
+            axis: true,
+            defaultAxes: {
+              x: { name: d.x_label || "x", withLabel: true, label: { position: "rt", offset: [-8, 14], anchorX: "right" }, strokeColor: COLORS.slate, ticks: { strokeColor: COLORS.grid, label: { fontSize: 12, strokeColor: COLORS.slate } } },
+              y: { name: d.y_label || "y", withLabel: true, label: { position: "rt", offset: [8, -6] }, strokeColor: COLORS.slate, ticks: { strokeColor: COLORS.grid, label: { fontSize: 12, strokeColor: COLORS.slate } } },
+            },
+          });
+          var palette = [COLORS.violet, COLORS.sky, COLORS.emerald];
+          fns = [];
+          (d.functions || []).forEach(function (expr, i) {
+            try {
+              var f = b.jc.snippet(toJessie(expr), true, "x", false);
+              f(xr[0]);
+              fns.push(f);
+              b.create("functiongraph", [f, xr[0], xr[1]], { strokeColor: palette[i % 3], strokeWidth: 3, highlight: false });
+            } catch (e) {
+              console.warn("Функцияны салу мүмкін болмады:", expr, e);
+            }
+          });
+          (d.points || []).forEach(function (p) {
+            b.create("point", [p.x, p.y], {
+              name: p.label || "", fixed: true, size: 4, fillColor: "#fff", strokeColor: COLORS.violetDark, strokeWidth: 2,
+              highlight: false, showInfobox: false, label: { offset: [8, 14], fontSize: 14, strokeColor: COLORS.ink },
+            });
+          });
+          if (fns.length) {
+            var f0 = fns[0];
+            var gx = function () { return self.x; };
+            var gy = function () { return f0(self.x); };
+            var x0 = xr[0] <= 0 && xr[1] >= 0 ? 0 : xr[0];
+            var y0 = yr[0] <= 0 && yr[1] >= 0 ? 0 : yr[0];
+            var dashed = { dash: 2, strokeColor: COLORS.slate, strokeWidth: 1.5, highlight: false, fixed: true, point1: { visible: false }, point2: { visible: false } };
+            b.create("segment", [[gx, y0], [gx, gy]], dashed);
+            b.create("segment", [[x0, gy], [gx, gy]], dashed);
+            b.create("point", [gx, gy], { name: "", fixed: true, size: 6, fillColor: COLORS.emerald, strokeColor: "#fff", strokeWidth: 2, highlight: false, showInfobox: false });
+          }
+          return b;
+        },
+        yText: function () {
+          if (!this.ready || !fns.length) return "—";
+          try { return fmt(fns[0](this.x)); } catch (e) { return "—"; }
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Геометриялық сызба (нүктелерді сүйреуге болады) */
+    Alpine.data("geometryBoard", function () {
+      var board = null;
+      var data = null;
+      return {
+        moved: false,
+        init: function () {
+          var self = this;
+          data = readJson(this.$el).data;
+          whenVisible(this.$refs.board, function () { self.build(); });
+        },
+        build: function () {
+          var self = this;
+          var JXG = window.JXG;
+          if (board) { JXG.JSXGraph.freeBoard(board); board = null; }
+          var xs = [], ys = [];
+          data.points.forEach(function (p) { xs.push(p.x); ys.push(p.y); });
+          var byName = {};
+          data.points.forEach(function (p) { byName[p.name] = p; });
+          (data.circles || []).forEach(function (c) {
+            var o = byName[c.center];
+            if (o) { xs.push(o.x - c.r, o.x + c.r); ys.push(o.y - c.r, o.y + c.r); }
+          });
+          (data.labels || []).forEach(function (l) { xs.push(l.x); ys.push(l.y); });
+          var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+          var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+          var size = Math.max(maxX - minX, maxY - minY, 1);
+          var pad = size * 0.2;
+          board = makeBoard(this.$refs.board, [minX - pad, maxY + pad, maxX + pad, minY - pad], { keepAspectRatio: true });
+
+          var P = {};
+          var cx = 0, cy = 0;
+          data.points.forEach(function (p) { cx += p.x / data.points.length; cy += p.y / data.points.length; });
+          data.points.forEach(function (p) {
+            // Нүкте атын фигураның сыртына қарай орналастырамыз
+            var dx = p.x - cx, dy = p.y - cy, len = Math.hypot(dx, dy) || 1;
+            var offset = [Math.round((dx / len) * 16) - (dx < 0 ? 8 : 0), Math.round((dy / len) * 16) + (dy < 0 ? -4 : 4)];
+            P[p.name] = board.create("point", [p.x, p.y], {
+              name: p.name, size: 6, fillColor: COLORS.violet, strokeColor: "#fff", strokeWidth: 2, showInfobox: false,
+              highlightFillColor: COLORS.violetDark, label: { offset: offset, fontSize: 18, strokeColor: COLORS.ink },
+            });
+            P[p.name].on("drag", function () { self.moved = true; });
+          });
+          var dist = function (a, b) { return Math.hypot(a.X() - b.X(), a.Y() - b.Y()); };
+
+          (data.segments || []).forEach(function (s) {
+            var A = P[s.a], B = P[s.b];
+            if (!A || !B) return;
+            board.create("segment", [A, B], { strokeColor: COLORS.violetDark, strokeWidth: 3, highlight: false, fixed: true });
+            var original = dist(A, B);
+            var unit = (s.label || "").replace(/^[\s\d.,]+/, "").trim();
+            var offset = size * 0.07;
+            var pos = function () {
+              var mx = (A.X() + B.X()) / 2, my = (A.Y() + B.Y()) / 2;
+              var nx = -(B.Y() - A.Y()), ny = B.X() - A.X();
+              var len = Math.hypot(nx, ny) || 1;
+              nx /= len; ny /= len;
+              if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+              return [mx + nx * offset, my + ny * offset];
+            };
+            board.create("text", [
+              function () { return pos()[0]; },
+              function () { return pos()[1]; },
+              function () {
+                var L = dist(A, B);
+                if (Math.abs(L - original) < 1e-9 && s.label) return s.label;
+                return fmt(L) + (unit ? " " + unit : "");
+              },
+            ], { anchorX: "middle", anchorY: "middle", fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
+          });
+
+          (data.circles || []).forEach(function (c) {
+            if (!P[c.center]) return;
+            board.create("circle", [P[c.center], c.r], { strokeColor: COLORS.sky, strokeWidth: 2, fillColor: COLORS.sky, fillOpacity: 0.08, highlight: false, fixed: true });
+          });
+          (data.right_angles || []).forEach(function (r) {
+            if (!P[r.a] || !P[r.vertex] || !P[r.b]) return;
+            board.create("nonreflexangle", [P[r.a], P[r.vertex], P[r.b]], {
+              radius: size * 0.08, orthoType: "square", name: "", withLabel: false,
+              fillColor: COLORS.emerald, fillOpacity: 0.18, strokeColor: COLORS.emerald, highlight: false, fixed: true,
+            });
+          });
+          (data.labels || []).forEach(function (l) {
+            board.create("text", [l.x, l.y, l.text], { fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
+          });
+        },
+        reset: function () {
+          this.moved = false;
+          this.build();
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Сан түзуі */
+    Alpine.data("numberLine", function () {
+      return {
+        init: function () {
+          var self = this;
+          var d = readJson(this.$el).data;
+          whenVisible(this.$refs.board, function () { self.build(d); });
+        },
+        build: function (d) {
+          var a = d.range[0], b = d.range[1];
+          var pad = (b - a) * 0.08 || 1;
+          var board = makeBoard(this.$refs.board, [a - pad, 1.4, b + pad, -1.4]);
+          board.create("axis", [[0, 0], [1, 0]], {
+            strokeColor: COLORS.ink, highlight: false, fixed: true,
+            ticks: { ticksDistance: niceStep(b - a, 10), insertTicks: false, minorTicks: 0, majorHeight: 12, strokeColor: COLORS.ink, drawLabels: true, label: { offset: [-4, -18], fontSize: 13, strokeColor: COLORS.slate } },
+          });
+          var endpoint = function (x, closed, color) {
+            board.create("point", [x, 0], { name: "", size: 5, fillColor: closed ? color : "#fff", strokeColor: color, strokeWidth: 2.5, fixed: true, highlight: false, showInfobox: false });
+          };
+          (d.intervals || []).forEach(function (iv) {
+            var s = iv.start === null ? a - pad : iv.start;
+            var e = iv.end === null ? b + pad : iv.end;
+            board.create("segment", [[s, 0], [e, 0]], {
+              strokeColor: COLORS.violet, strokeWidth: 8, strokeOpacity: 0.55, highlight: false, fixed: true,
+              firstArrow: iv.start === null, lastArrow: iv.end === null, point1: { visible: false }, point2: { visible: false },
+            });
+            if (iv.start !== null) endpoint(iv.start, iv.start_closed, COLORS.violetDark);
+            if (iv.end !== null) endpoint(iv.end, iv.end_closed, COLORS.violetDark);
+          });
+          (d.points || []).forEach(function (p) {
+            board.create("point", [p.x, 0], {
+              name: p.label || "", size: 5, fillColor: p.filled ? COLORS.sky : "#fff", strokeColor: COLORS.sky, strokeWidth: 2.5,
+              fixed: true, highlight: false, showInfobox: false, label: { offset: [-6, 20], fontSize: 15, strokeColor: COLORS.ink },
+            });
+          });
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Бағаналы диаграмма (Chart.js) */
+    var valueLabels = {
+      id: "valueLabels",
+      afterDatasetsDraw: function (chart) {
+        var meta = chart.getDatasetMeta(0);
+        if (!meta || meta.data.length > 8) return;
+        var ctx = chart.ctx;
+        ctx.save();
+        ctx.fillStyle = "#334155";
+        ctx.font = "600 13px 'Inter Variable', Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        meta.data.forEach(function (bar, i) {
+          ctx.fillText(fmt(chart.data.datasets[0].data[i]), bar.x, bar.y - 6);
+        });
+        ctx.restore();
+      },
+    };
+
+    Alpine.data("barChart", function () {
+      var chart = null;
+      return {
+        init: function () {
+          var d = readJson(this.$el).data;
+          var canvas = this.$refs.canvas;
+          whenVisible(canvas.parentElement, function () {
+            var unit = d.unit || "";
+            chart = new window.Chart(canvas, {
+              type: "bar",
+              data: {
+                labels: d.labels,
+                datasets: [{ data: d.values, backgroundColor: COLORS.violet, hoverBackgroundColor: COLORS.violetDark, borderRadius: 4, borderSkipped: "start", maxBarThickness: 64, categoryPercentage: 0.7 }],
+              },
+              options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                layout: { padding: { top: 24 } },
+                animation: { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700 },
+                plugins: {
+                  legend: { display: false },
+                  tooltip: { callbacks: { label: function (c) { return fmt(c.parsed.y) + (unit ? " " + unit : ""); } } },
+                },
+                scales: {
+                  x: { grid: { display: false }, ticks: { color: COLORS.slate, font: { size: 13 } } },
+                  y: { beginAtZero: true, grid: { color: COLORS.grid }, border: { display: false }, ticks: { color: COLORS.slate }, title: { display: !!unit, text: unit, color: COLORS.slate } },
+                },
+              },
+              plugins: [valueLabels],
+            });
+          });
+        },
+        destroy: function () { if (chart) chart.destroy(); },
+      };
+    });
+  });
 })();

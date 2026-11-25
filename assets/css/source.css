@@ -88,6 +88,28 @@
   }
 }
 
+/* JSXGraph сызбалары */
+.jxgbox {
+  border: 0 !important;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+/* Проектор режимі: бәрі үлкен, тек карточка көрінеді */
+html.projector {
+  font-size: 21px;
+}
+@media (min-width: 1600px) {
+  html.projector {
+    font-size: 25px;
+  }
+}
+html.projector body > header,
+html.projector body > footer,
+html.projector .no-projector {
+  display: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

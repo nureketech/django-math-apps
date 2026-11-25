@@ -1,0 +1,92 @@
+{% load i18n ui %}{% include "core/partials/edit_frame_start.html" %}
+<form x-data="blockEditor" hx-post="{% url 'card_block' card.pk block %}" hx-target="#block-{{ block }}" hx-swap="innerHTML" class="space-y-6 p-4 sm:p-6">
+  {{ data|json_script }}
+  <input type="hidden" name="payload" :value="payload()">
+
+  <fieldset class="space-y-3">
+    <legend class="label">{% translate "Өмірлік мысалдар" %}</legend>
+    <template x-for="(ex, i) in data.life_examples" :key="i">
+      <div class="space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+        <div class="flex gap-2">
+          <input class="input font-semibold" x-model="ex.title" placeholder="{% translate 'Атауы, мысалы: Такси' %}">
+          <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="remove(data.life_examples, i)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+        </div>
+        <textarea class="input" rows="2" x-model="ex.text"></textarea>
+      </div>
+    </template>
+    <button type="button" class="btn btn-secondary text-sm" x-show="data.life_examples.length < 3" @click="add(data.life_examples, { title: '', text: '' })">{% icon "plus" "size-4" %}{% translate "Мысал қосу" %}</button>
+  </fieldset>
+
+  <fieldset class="space-y-4 rounded-xl bg-violet-50/50 p-4 ring-1 ring-violet-100">
+    <legend class="label px-1">{% translate "Визуал" %}</legend>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div>
+        <label class="label" for="visual-type">{% translate "Түрі" %}</label>
+        <select id="visual-type" class="input" x-model="data.visual.type" @change="changeVisualType()">
+          <option value="function_graph">{% translate "Функция графигі" %}</option>
+          <option value="geometry">{% translate "Геометриялық сызба" %}</option>
+          <option value="number_line">{% translate "Сан түзуі" %}</option>
+          <option value="bar_chart">{% translate "Бағаналы диаграмма" %}</option>
+          <option value="none">{% translate "Визуал жоқ" %}</option>
+        </select>
+      </div>
+      <div><label class="label" for="visual-caption">{% translate "Жазуы" %}</label><input id="visual-caption" class="input" x-model="data.visual.caption"></div>
+    </div>
+
+    {# Функция графигі #}
+    <template x-if="data.visual.type === 'function_graph'">
+      <div class="space-y-3">
+        <div>
+          <label class="label" for="fn-text">{% translate "Функциялар (әр жолға біреу, x арқылы)" %}</label>
+          <textarea id="fn-text" class="input font-mono" rows="2" x-model="fnText" placeholder="150*x+400"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div><label class="label">x {% translate "басы" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.x_range[0]"></div>
+          <div><label class="label">x {% translate "соңы" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.x_range[1]"></div>
+          <div><label class="label">y {% translate "басы" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.y_range[0]"></div>
+          <div><label class="label">y {% translate "соңы" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.y_range[1]"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="label">{% translate "x бірлігі" %}</label><input class="input" x-model="data.visual.data.x_label" placeholder="км"></div>
+          <div><label class="label">{% translate "y бірлігі" %}</label><input class="input" x-model="data.visual.data.y_label" placeholder="₸"></div>
+        </div>
+        <p class="label">{% translate "Белгіленген нүктелер" %}</p>
+        <template x-for="(p, i) in data.visual.data.points" :key="i">
+          <div class="flex gap-2">
+            <input type="number" step="any" class="input w-24" x-model.number="p.x" aria-label="x">
+            <input type="number" step="any" class="input w-28" x-model.number="p.y" aria-label="y">
+            <input class="input" x-model="p.label" placeholder="{% translate 'Жазуы' %}">
+            <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="remove(data.visual.data.points, i)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+          </div>
+        </template>
+        <button type="button" class="btn btn-secondary text-sm" @click="add(data.visual.data.points, { x: 0, y: 0, label: '' })">{% icon "plus" "size-4" %}{% translate "Нүкте қосу" %}</button>
+      </div>
+    </template>
+
+    {# Бағаналы диаграмма #}
+    <template x-if="data.visual.type === 'bar_chart'">
+      <div class="space-y-2">
+        <div><label class="label">{% translate "Өлшем бірлігі" %}</label><input class="input sm:w-40" x-model="data.visual.data.unit" placeholder="₸"></div>
+        <template x-for="(label, i) in data.visual.data.labels" :key="i">
+          <div class="flex gap-2">
+            <input class="input" x-model="data.visual.data.labels[i]" placeholder="{% translate 'Атауы' %}">
+            <input type="number" step="any" class="input w-32" x-model.number="data.visual.data.values[i]" aria-label="{% translate 'Мәні' %}">
+            <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="data.visual.data.labels.splice(i, 1); data.visual.data.values.splice(i, 1)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+          </div>
+        </template>
+        <button type="button" class="btn btn-secondary text-sm" @click="data.visual.data.labels.push(''); data.visual.data.values.push(0)">{% icon "plus" "size-4" %}{% translate "Баған қосу" %}</button>
+      </div>
+    </template>
+
+    {# Геометрия және сан түзуі: деректер JSON түрінде #}
+    <template x-if="data.visual.type === 'geometry' || data.visual.type === 'number_line'">
+      <div>
+        <label class="label" for="visual-json">{% translate "Сызба деректері (JSON) — тек қажет болса өзгертіңіз" %}</label>
+        <textarea id="visual-json" class="input font-mono text-sm" rows="10" x-model="visualText" spellcheck="false"></textarea>
+        <p class="help-text">{% translate "Оңай жолы: «Болдырмау», содан кейін «Қайта жасау» батырмасына тілегіңізді жазыңыз." %}</p>
+      </div>
+    </template>
+  </fieldset>
+
+  {% include "core/partials/edit_buttons.html" %}
+</form>

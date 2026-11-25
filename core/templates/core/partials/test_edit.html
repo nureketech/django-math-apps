@@ -1,0 +1,44 @@
+{% load i18n ui %}{% include "core/partials/edit_frame_start.html" %}
+<form x-data="blockEditor" hx-post="{% url 'card_block' card.pk block %}" hx-target="#block-{{ block }}" hx-swap="innerHTML" class="space-y-5 p-4 sm:p-6">
+  {{ data|json_script }}
+  <input type="hidden" name="payload" :value="payload()">
+
+  <template x-for="(q, i) in data" :key="i">
+    <fieldset class="space-y-3 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <legend class="text-sm font-bold text-emerald-700"><span x-text="i + 1"></span>{% translate "-сұрақ" %}</legend>
+        <div class="flex items-center gap-1">
+          <select class="input min-h-9 w-auto py-1 text-sm" x-model="q.level" aria-label="{% translate 'Деңгей' %}">
+            <option value="A">А · {% translate "базалық" %}</option>
+            <option value="B">В · {% translate "орта" %}</option>
+            <option value="C">С · {% translate "жоғары" %}</option>
+          </select>
+          <button type="button" class="btn btn-ghost min-h-9 px-2" @click="move(data, i, -1)" :disabled="i === 0" aria-label="{% translate 'Жоғары' %}">↑</button>
+          <button type="button" class="btn btn-ghost min-h-9 px-2" @click="move(data, i, 1)" :disabled="i === data.length - 1" aria-label="{% translate 'Төмен' %}">↓</button>
+          <button type="button" class="btn btn-ghost min-h-9 px-2 text-rose-600" @click="remove(data, i)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+        </div>
+      </div>
+      <textarea class="input" rows="2" x-model="q.question" placeholder="{% translate 'Сұрақ мәтіні' %}"></textarea>
+      <p class="text-sm text-slate-500">{% translate "Дұрыс нұсқаны белгілеңіз:" %}</p>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <template x-for="(opt, j) in q.options" :key="j">
+          <label class="flex items-center gap-2 rounded-xl bg-white px-3 py-1.5 ring-1" :class="q.correct_index === j ? 'ring-emerald-400' : 'ring-slate-200'">
+            <input type="radio" class="size-4 accent-emerald-600" :name="'correct-' + i" :value="j" x-model.number="q.correct_index">
+            <input class="w-full border-0 bg-transparent py-1 focus:ring-0 focus:outline-none" x-model="q.options[j]" :aria-label="'{% translate "Нұсқа" %} ' + (j + 1)">
+          </label>
+        </template>
+      </div>
+      <input class="input" x-model="q.explanation" placeholder="{% translate 'Түсіндірме' %}">
+      <details class="text-sm" :open="!!(q.check && q.check.expression)">
+        <summary class="cursor-pointer font-semibold text-slate-600">{% translate "Тексеру өрнегі" %}</summary>
+        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+          <input class="input font-mono" x-model="q.check.expression" placeholder="150*5+400" aria-label="{% translate 'Өрнек' %}">
+          <input class="input font-mono" inputmode="decimal" x-model="q.check.expected" placeholder="1150" aria-label="{% translate 'Күтілетін мән' %}">
+        </div>
+      </details>
+    </fieldset>
+  </template>
+  <button type="button" class="btn btn-secondary text-sm" @click="add(data, { level: 'A', question: '', options: ['', '', '', ''], correct_index: 0, explanation: '', check: { expression: '', expected: '' } })">{% icon "plus" "size-4" %}{% translate "Сұрақ қосу" %}</button>
+
+  {% include "core/partials/edit_buttons.html" %}
+</form>

@@ -1,132 +1,60 @@
 {% extends "core/base.html" %}
 {% load static i18n ui %}
 {% block title %}{{ card.title }}{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+<link rel="stylesheet" href="{% static 'vendor/jsxgraph/jsxgraph.css' %}">
+{% endblock %}
 {% block scripts %}
 <script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
 <script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
+<script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
 {% endblock %}
 {% block content %}
-{% with c=card.content %}
-<div class="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10" data-math>
-  <a href="{% url 'dashboard' %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800">{% icon "arrow-left" "size-4" %}{% translate "Менің карточкаларым" %}</a>
+<div x-data="projector" class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
+  <a href="{% url 'dashboard' %}" class="no-projector inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800">{% icon "arrow-left" "size-4" %}{% translate "Менің карточкаларым" %}</a>
 
-  <header class="mt-3">
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="badge bg-indigo-50 text-indigo-700">{{ card.grade }}-{% translate "сынып" %}</span>
-      <span class="badge bg-slate-100 text-slate-600">{{ card.get_section_display }}</span>
-      <span class="badge bg-slate-100 text-slate-600">{{ card.get_language_display }}</span>
-      <span class="badge bg-slate-100 text-slate-600">{{ card.get_difficulty_display }}</span>
-      {% if card.is_approved %}<span class="badge bg-emerald-50 text-emerald-700">{{ card.get_status_display }}</span>{% else %}<span class="badge bg-amber-50 text-amber-700">{{ card.get_status_display }}</span>{% endif %}
-    </div>
-    <h1 class="page-title mt-3">{{ card.title }}</h1>
-    {% if card.topic %}<p class="mt-1 text-slate-500">{{ card.topic }}</p>{% endif %}
-  </header>
+  <h1 class="page-title mt-3" data-math>{{ card.title }}</h1>
+  {% if card.topic %}<p class="mt-1 text-slate-500">{{ card.topic }}</p>{% endif %}
 
-  {# Жауапты тексеру нәтижесі #}
-  {% if card.answer_check == "ok" %}
-    <div class="mt-6 flex items-start gap-3 rounded-2xl bg-emerald-50 p-4 text-emerald-800 ring-1 ring-emerald-200">{% icon "check-circle" "size-6" %}<div><p class="font-semibold">✓ {% translate "тексерілді" %}</p><p class="text-sm">{% translate "Жауаптар серверде қайта есептелді және сәйкес келді." %}</p></div></div>
-  {% elif card.answer_check == "mismatch" %}
-    <div class="mt-6 flex items-start gap-3 rounded-2xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-300" role="alert">{% icon "exclamation-triangle" "size-6" %}<div><p class="font-semibold">⚠ {% translate "сәйкес емес — жауапты тексеріңіз" %}</p><p class="text-sm">{% translate "Кейбір сандар серверде қайта есептегенде сәйкес келмеді. Төмендегі белгілерді қараңыз." %}</p></div></div>
-  {% else %}
-    <div class="mt-6 flex items-start gap-3 rounded-2xl bg-slate-100 p-4 text-slate-700 ring-1 ring-slate-200">{% icon "pencil-square" "size-6" %}<div><p class="font-semibold">{% translate "Қолмен тексеру қажет" %}</p><p class="text-sm">{% translate "Жауапты автоматты есептеу мүмкін болмады. Шешімді өзіңіз қарап шығыңыз." %}</p></div></div>
-  {% endif %}
+  <div id="card-status">{% include "core/partials/card_status.html" %}</div>
 
-  <section class="panel mt-6 p-5 sm:p-6">
-    <h2 class="text-sm font-semibold tracking-wide text-slate-500 uppercase">{% translate "Есеп" %}</h2>
+  <details class="panel no-projector mt-6 p-5 sm:p-6" open>
+    <summary class="cursor-pointer text-sm font-semibold tracking-wide text-slate-500 uppercase">{% translate "Есеп" %}</summary>
     <p class="mt-2 text-lg whitespace-pre-line text-slate-800">{{ card.source_text }}</p>
     {% if card.source_ref %}<p class="mt-3 text-sm text-slate-500">{% translate "Дереккөз:" %} {{ card.source_ref }}</p>{% endif %}
-  </section>
+  </details>
 
-  {# 1. Түсін #}
-  <section class="panel mt-6 overflow-hidden" aria-labelledby="tusin-title">
-    <div class="flex items-center gap-3 border-b border-sky-100 bg-sky-50 px-5 py-4 sm:px-6">
-      <span class="grid size-10 place-items-center rounded-xl bg-sky-500 text-white">{% icon "light-bulb" "size-5" %}</span>
-      <h2 id="tusin-title" class="text-xl font-bold text-slate-900">{% translate "Түсін" %}</h2>
+  {# Түсін / Көр / Тексер қойындылары #}
+  <div x-data="tabs" class="mt-8">
+    <div role="tablist" aria-label="{% translate 'Карточка блоктары' %}" class="grid grid-cols-3 gap-1.5 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-slate-200/70" @keydown.right.prevent="move(1)" @keydown.left.prevent="move(-1)">
+      <button type="button" role="tab" id="tab-understand" aria-controls="panel-understand" :aria-selected="(tab === 'understand').toString()" :tabindex="tab === 'understand' ? 0 : -1" @click="select('understand')"
+              class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 text-base font-semibold transition duration-200 sm:text-lg" :class="tab === 'understand' ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-600 hover:bg-sky-50 hover:text-sky-700'">
+        {% icon "light-bulb" "size-5" %}<span>{% translate "Түсін" %}</span>
+      </button>
+      <button type="button" role="tab" id="tab-see" aria-controls="panel-see" :aria-selected="(tab === 'see').toString()" :tabindex="tab === 'see' ? 0 : -1" @click="select('see')"
+              class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 text-base font-semibold transition duration-200 sm:text-lg" :class="tab === 'see' ? 'bg-violet-500 text-white shadow-sm' : 'text-slate-600 hover:bg-violet-50 hover:text-violet-700'">
+        {% icon "eye" "size-5" %}<span>{% translate "Көр" %}</span>
+      </button>
+      <button type="button" role="tab" id="tab-test" aria-controls="panel-test" :aria-selected="(tab === 'test').toString()" :tabindex="tab === 'test' ? 0 : -1" @click="select('test')"
+              class="flex min-h-12 items-center justify-center gap-2 rounded-xl px-2 text-base font-semibold transition duration-200 sm:text-lg" :class="tab === 'test' ? 'bg-emerald-500 text-white shadow-sm' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'">
+        {% icon "check-badge" "size-5" %}<span>{% translate "Тексер" %}</span>
+      </button>
     </div>
-    <div class="space-y-5 p-5 sm:p-6">
-      <ol class="space-y-4">
-        {% for step in c.understand.steps %}
-        <li class="flex gap-4">
-          <span class="grid size-8 shrink-0 place-items-center rounded-full bg-sky-100 font-bold text-sky-700">{{ forloop.counter }}</span>
-          <div><p class="text-slate-900">{{ step.text }}</p><p class="mt-1 text-sm text-slate-500"><span class="font-semibold text-sky-600">{% translate "Неге?" %}</span> {{ step.why }}</p></div>
-        </li>
-        {% endfor %}
-      </ol>
-      <div class="flex flex-wrap items-center gap-3 rounded-2xl bg-sky-50 p-4 ring-1 ring-sky-100">
-        <span class="font-semibold text-slate-600">{% translate "Жауабы:" %}</span>
-        <span class="text-xl font-bold text-slate-900">{{ c.understand.final_answer }}</span>
-        {% include "core/partials/check_badge.html" with status=checks.answer.status message=checks.answer.message %}
-      </div>
-      {% if checks.answer.status == "mismatch" %}<p class="text-sm text-amber-800">{{ checks.answer.message }}</p>{% endif %}
-      {% if c.understand.common_mistakes %}
-      <div>
-        <h3 class="font-semibold text-slate-900">{% translate "Жиі кездесетін қателер" %}</h3>
-        <ul class="mt-2 space-y-1.5">
-          {% for m in c.understand.common_mistakes %}<li class="flex gap-2 text-slate-700">{% icon "x-circle-solid" "size-5 text-rose-400 mt-0.5" %}<span>{{ m }}</span></li>{% endfor %}
-        </ul>
-      </div>
-      {% endif %}
-    </div>
-  </section>
 
-  {# 2. Көр #}
-  <section class="panel mt-6 overflow-hidden" aria-labelledby="kor-title">
-    <div class="flex items-center gap-3 border-b border-violet-100 bg-violet-50 px-5 py-4 sm:px-6">
-      <span class="grid size-10 place-items-center rounded-xl bg-violet-500 text-white">{% icon "eye" "size-5" %}</span>
-      <h2 id="kor-title" class="text-xl font-bold text-slate-900">{% translate "Көр" %}</h2>
-    </div>
-    <div class="space-y-5 p-5 sm:p-6">
-      <div class="grid gap-4 sm:grid-cols-2">
-        {% for ex in c.see.life_examples %}
-        <div class="rounded-2xl bg-violet-50/60 p-4 ring-1 ring-violet-100"><p class="font-semibold text-violet-700">{{ ex.title }}</p><p class="mt-1 text-slate-700">{{ ex.text }}</p></div>
-        {% endfor %}
-      </div>
-      {% if c.see.visual and c.see.visual.type != "none" %}
-      <figure class="rounded-2xl border border-dashed border-violet-200 p-4">
-        <figcaption class="font-semibold text-slate-800">{{ c.see.visual.caption }}</figcaption>
-        {% if c.see.visual.type == "function_graph" %}
-          <p class="mt-2 font-mono text-sm text-slate-600">{% for f in c.see.visual.data.functions %}y = {{ f }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
-        {% endif %}
-      </figure>
-      {% endif %}
-    </div>
-  </section>
-
-  {# 3. Тексер #}
-  <section class="panel mt-6 overflow-hidden" aria-labelledby="tekser-title">
-    <div class="flex items-center gap-3 border-b border-emerald-100 bg-emerald-50 px-5 py-4 sm:px-6">
-      <span class="grid size-10 place-items-center rounded-xl bg-emerald-500 text-white">{% icon "check-badge" "size-5" %}</span>
-      <h2 id="tekser-title" class="text-xl font-bold text-slate-900">{% translate "Тексер" %}</h2>
-      <span class="ml-auto text-sm text-slate-500">{{ c.test|length }} {% translate "сұрақ" %}</span>
-    </div>
-    <ol class="divide-y divide-slate-100">
-      {% for q in c.test %}
-      {% with qc=checks.questions|index:forloop.counter0 %}
-      <li class="p-5 sm:p-6">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="badge {% if q.level == 'A' %}bg-sky-50 text-sky-700{% elif q.level == 'B' %}bg-violet-50 text-violet-700{% else %}bg-rose-50 text-rose-700{% endif %}">{% if q.level == 'A' %}А{% elif q.level == 'B' %}В{% else %}С{% endif %} {% translate "деңгей" %}</span>
-          {% include "core/partials/check_badge.html" with status=qc.status message=qc.message %}
-        </div>
-        <p class="mt-2 font-semibold text-slate-900">{{ forloop.counter }}. {{ q.question }}</p>
-        <ul class="mt-3 grid gap-2 sm:grid-cols-2">
-          {% for opt in q.options %}
-          <li class="flex items-center gap-2 rounded-xl px-3 py-2 ring-1 {% if forloop.counter0 == q.correct_index %}bg-emerald-50 font-semibold text-emerald-800 ring-emerald-200{% else %}text-slate-700 ring-slate-200{% endif %}">
-            {% if forloop.counter0 == q.correct_index %}{% icon "check-circle-solid" "size-5 text-emerald-500" %}{% else %}<span class="size-5 shrink-0 rounded-full ring-1 ring-slate-300"></span>{% endif %}{{ opt }}
-          </li>
-          {% endfor %}
-        </ul>
-        <p class="mt-3 text-sm text-slate-600"><span class="font-semibold text-slate-700">{% translate "Түсіндірме:" %}</span> {{ q.explanation }}</p>
-        {% if qc.status == "mismatch" %}<p class="mt-1 text-sm text-amber-800">{{ qc.message }}</p>{% endif %}
-      </li>
-      {% endwith %}
-      {% endfor %}
-    </ol>
-  </section>
+    {% for b in blocks %}
+    <section id="panel-{{ b }}" role="tabpanel" aria-labelledby="tab-{{ b }}" x-show="tab === '{{ b }}'" {% if not forloop.first %}x-cloak{% endif %} class="panel relative mt-4 overflow-hidden">
+      <div id="block-{{ b }}">{% include "core/partials/block.html" with block=b %}</div>
+    </section>
+    {% endfor %}
+  </div>
 
   <p class="mt-6 flex items-center gap-2 text-sm text-slate-500">{% icon "cpu-chip" "size-5" %}
-    {% if card.is_approved %}{% translate "ЖИ көмегімен жасалды, мұғалім тексерді:" %} {{ card.author|display_name }}{% else %}{% translate "ЖИ көмегімен жасалды · мұғалім әлі бекітпеді" %}{% endif %}
+    <span id="ai-label">{% if card.is_approved %}{% translate "ЖИ көмегімен жасалды, мұғалім тексерді:" %} {{ card.author|display_name }}{% else %}{% translate "ЖИ көмегімен жасалды · мұғалім әлі бекітпеді" %}{% endif %}</span>
   </p>
+
+  {# Проектор режимінен шығу батырмасы #}
+  <button type="button" x-show="on" x-cloak @click="toggle()" class="btn btn-secondary fixed top-4 right-4 z-50 shadow-lg">{% icon "arrows-pointing-in" %}{% translate "Шығу" %}</button>
 </div>
-{% endwith %}
 {% endblock %}

@@ -1,0 +1,11 @@
+{% load i18n ui %}<div class="space-y-6" data-math>
+  <div class="grid gap-4 sm:grid-cols-2">
+    {% for ex in s.life_examples %}
+    <div class="rounded-2xl bg-violet-50/70 p-4 ring-1 ring-violet-100">
+      <p class="flex items-center gap-2 font-semibold text-violet-700">{% icon "map-pin" "size-5" %}{{ ex.title }}</p>
+      <p class="mt-1.5 text-slate-700">{{ ex.text }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% if s.visual and s.visual.type != "none" %}{% include "core/partials/visual.html" with visual=s.visual %}{% endif %}
+</div>

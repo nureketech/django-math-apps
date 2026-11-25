@@ -1,0 +1,4 @@
+{% load i18n ui %}<div class="flex flex-col-reverse gap-2 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+  <button type="button" class="btn btn-secondary" hx-get="{% url 'card_block' card.pk block %}" hx-target="#block-{{ block }}" hx-swap="innerHTML">{% translate "Болдырмау" %}</button>
+  <button type="submit" class="btn btn-primary">{% icon "check-circle" %}{% translate "Сақтау" %}</button>
+</div>

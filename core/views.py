@@ -1,12 +1,15 @@
+import json
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
-from . import ai, checker
+from . import ai, checker, forms
 from .forms import CardCreateForm, RegisterForm
 from .models import Assignment, Card, TeacherProfile
 
@@ -134,7 +137,127 @@ def card_new(request):
     )
 
 
+BLOCKS = ("understand", "see", "test")
+BLOCK_TITLES = {"understand": "Түсін", "see": "Көр", "test": "Тексер"}
+
+
+def own_card(request, pk):
+    """Мұғалім тек өз карточкасын көреді: басқасы — 404."""
+    return get_object_or_404(Card, pk=pk, author=request.user)
+
+
+def card_context(card, **extra):
+    return {"card": card, "c": card.content, "checks": card.content.get("checks") or {}, **extra}
+
+
+def toast_header(response, message, level="success"):
+    # ensure_ascii: HTTP тақырыбында тек ASCII болуы керек, JSON \uXXXX-ті браузер өзі ашады
+    response["HX-Trigger"] = json.dumps({"toast": {"message": message, "level": level}})
+    return response
+
+
+def block_response(request, card, block, *, edit=False, data=None, errors=None, toast=None, level="success"):
+    context = card_context(
+        card,
+        block=block,
+        block_title=BLOCK_TITLES[block],
+        edit=edit,
+        data=card.content.get(block) if data is None else data,
+        errors=errors or [],
+        oob=not edit,
+    )
+    response = render(request, "core/partials/block_response.html", context)
+    if toast:
+        toast_header(response, toast, level)
+    return response
+
+
+def save_block(card, block, value):
+    """Блокты сақтайды, жауапты қайта тексереді. Бекітілген карточка қайта «жоба» болады."""
+    was_approved = card.is_approved
+    card.content = {**card.content, block: value}
+    apply_check(card)
+    if was_approved:
+        card.status = Card.Status.DRAFT
+    card.save()
+    if was_approved:
+        return "Сақталды. Карточка өзгерді — қайта бекітіңіз.", "warning"
+    if card.answer_check == Card.AnswerCheck.MISMATCH:
+        return "Сақталды, бірақ жауап сәйкес емес — тексеріңіз.", "warning"
+    return "Сақталды", "success"
+
+
 @login_required
 def card_detail(request, pk):
-    card = get_object_or_404(Card, pk=pk, author=request.user)
-    return render(request, "core/card_detail.html", {"card": card, "checks": card.content.get("checks") or {}})
+    card = own_card(request, pk)
+    return render(request, "core/card_detail.html", card_context(card, blocks=BLOCKS))
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def card_block(request, pk, block):
+    """GET — блокты көрсету (түзетуден бас тарту), POST — түзетілген блокты сақтау."""
+    card = own_card(request, pk)
+    if block not in BLOCKS:
+        raise Http404
+    if request.method == "GET":
+        return block_response(request, card, block)
+    try:
+        data = json.loads(request.POST.get("payload") or "null")
+    except json.JSONDecodeError:
+        data = None
+    if data is None:
+        return block_response(request, card, block, edit=True, errors=["Деректер жіберілмеді."])
+    clean, errors = forms.clean_block(block, data)
+    if errors:
+        return block_response(request, card, block, edit=True, data=data, errors=errors)
+    message, level = save_block(card, block, clean)
+    return block_response(request, card, block, toast=message, level=level)
+
+
+@login_required
+def card_block_edit(request, pk, block):
+    card = own_card(request, pk)
+    if block not in BLOCKS:
+        raise Http404
+    return block_response(request, card, block, edit=True)
+
+
+@login_required
+@require_POST
+def card_block_regenerate(request, pk, block):
+    card = own_card(request, pk)
+    if block not in BLOCKS:
+        raise Http404
+    try:
+        value = ai.regenerate_block(
+            teacher=request.user, card=card, block=block, instruction=request.POST.get("instruction", "")[:300]
+        )
+    except ai.GenerationError as exc:
+        return block_response(request, card, block, toast=exc.user_message, level="error")
+    message, level = save_block(card, block, value)
+    if level == "success":
+        message = f"«{BLOCK_TITLES[block]}» блогы қайта жасалды"
+    return block_response(request, card, block, toast=message, level=level)
+
+
+@login_required
+@require_POST
+def card_approve(request, pk):
+    card = own_card(request, pk)
+    if not all(card.content.get(b) for b in BLOCKS):
+        messages.error(request, "Карточка толық емес: үш блок та болуы керек.")
+    else:
+        card.status = Card.Status.APPROVED
+        card.save(update_fields=["status", "updated_at"])
+        messages.success(request, "Карточка бекітілді")
+    return redirect("card_detail", pk=card.pk)
+
+
+@login_required
+@require_POST
+def card_delete(request, pk):
+    card = own_card(request, pk)
+    card.delete()
+    messages.success(request, "Карточка жойылды")
+    return redirect("dashboard")

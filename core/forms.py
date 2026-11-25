@@ -158,6 +158,140 @@ class CardCreateForm(forms.Form):
     )
 
 
+# ---------------------------------------------------------------- Блокты түзету (мұғалім)
+
+
+def _to_float(value):
+    text = str(value).strip().replace(" ", "").replace(" ", "").replace(",", ".")
+    return float(text)
+
+
+def _text(value):
+    return str(value or "").strip()
+
+
+def _clean_check(raw, label, errors):
+    raw = raw if isinstance(raw, dict) else {}
+    expression = _text(raw.get("expression"))
+    if not expression:
+        return None
+    try:
+        expected = _to_float(raw.get("expected"))
+    except (TypeError, ValueError):
+        errors.append(f"{label}: күтілетін мән сан болуы керек.")
+        return None
+    return {"expression": expression[:300], "expected": expected}
+
+
+def clean_understand(data):
+    errors = []
+    steps = []
+    for i, step in enumerate(data.get("steps") or [], 1):
+        if not isinstance(step, dict):
+            continue
+        text, why = _text(step.get("text")), _text(step.get("why"))
+        if not text and not why:
+            continue
+        if not text:
+            errors.append(f"{i}-қадамның мәтіні бос.")
+        steps.append({"text": text, "why": why})
+    if not steps:
+        errors.append("Кемінде бір шешім қадамы керек.")
+    if len(steps) > 10:
+        errors.append("Қадамдар тым көп (ең көбі 10).")
+    final_answer = _text(data.get("final_answer"))
+    if not final_answer:
+        errors.append("Соңғы жауапты жазыңыз.")
+    check = _clean_check(data.get("check"), "Тексеру өрнегі", errors)
+    mistakes = [_text(m) for m in data.get("common_mistakes") or [] if _text(m)]
+    clean = {"steps": steps, "final_answer": final_answer, "check": check, "common_mistakes": mistakes[:5]}
+    return clean, errors
+
+
+def clean_see(data):
+    from pydantic import TypeAdapter
+    from pydantic import ValidationError as PydanticValidationError
+
+    from .ai import Visual
+
+    errors = []
+    examples = []
+    for example in data.get("life_examples") or []:
+        if not isinstance(example, dict):
+            continue
+        title, text = _text(example.get("title")), _text(example.get("text"))
+        if title or text:
+            examples.append({"title": title, "text": text})
+    if not examples:
+        errors.append("Кемінде бір өмірлік мысал керек.")
+    visual = data.get("visual") or {"type": "none", "caption": ""}
+    if isinstance(visual, dict) and visual.get("data") == "__invalid__":
+        errors.append("Сызба деректері JSON түрінде дұрыс жазылмаған.")
+        visual_clean = visual
+    else:
+        try:
+            visual_clean = TypeAdapter(Visual).validate_python(visual).model_dump()
+        except PydanticValidationError as exc:
+            first = exc.errors()[0]
+            where = " → ".join(str(p) for p in first.get("loc", ()) if not str(p).endswith("Visual"))
+            errors.append(f"Визуал деректерінде қате бар{f' ({where})' if where else ''}.")
+            visual_clean = visual
+    return {"life_examples": examples[:3], "visual": visual_clean}, errors
+
+
+def clean_test(data):
+    errors = []
+    questions = []
+    for i, q in enumerate(data if isinstance(data, list) else [], 1):
+        if not isinstance(q, dict):
+            continue
+        question = _text(q.get("question"))
+        options = [_text(o) for o in (q.get("options") or [])][:4]
+        while len(options) < 4:
+            options.append("")
+        level = q.get("level") if q.get("level") in ("A", "B", "C") else "A"
+        try:
+            correct = int(q.get("correct_index"))
+        except (TypeError, ValueError):
+            correct = -1
+        if not question:
+            errors.append(f"{i}-сұрақтың мәтіні бос.")
+        if any(not o for o in options):
+            errors.append(f"{i}-сұрақта 4 нұсқаның бәрін толтырыңыз.")
+        elif len(set(options)) != 4:
+            errors.append(f"{i}-сұрақтың нұсқалары қайталанбауы керек.")
+        if not 0 <= correct <= 3:
+            errors.append(f"{i}-сұрақтың дұрыс жауабын белгілеңіз.")
+        check = _clean_check(q.get("check"), f"{i}-сұрақтың тексеру өрнегі", errors)
+        questions.append(
+            {
+                "level": level,
+                "question": question,
+                "options": options,
+                "correct_index": correct,
+                "explanation": _text(q.get("explanation")),
+                "check": check,
+            }
+        )
+    if not questions:
+        errors.append("Кемінде бір сұрақ керек.")
+    if len(questions) > 15:
+        errors.append("Сұрақтар тым көп (ең көбі 15).")
+    return questions, errors
+
+
+BLOCK_CLEANERS = {"understand": clean_understand, "see": clean_see, "test": clean_test}
+
+
+def clean_block(block, data):
+    """Мұғалім түзеткен блокты тексереді. Қайтарады: (таза деректер, қазақша қателер тізімі)."""
+    if block == "test":
+        return clean_test(data)
+    if not isinstance(data, dict):
+        return data, ["Деректер дұрыс емес."]
+    return BLOCK_CLEANERS[block](data)
+
+
 class SetPasswordForm(auth_forms.SetPasswordForm):
     error_messages = {"password_mismatch": "Құпиясөздер бірдей емес."}
     new_password1 = forms.CharField(

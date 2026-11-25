@@ -1,0 +1,9 @@
+{% load i18n ui %}<div class="flex items-center justify-between gap-2 border-b border-slate-100 bg-amber-50/60 px-4 py-3 sm:px-6">
+  <p class="flex items-center gap-2 font-semibold text-slate-800">{% icon "pencil-square" "size-5 text-amber-600" %}{% blocktranslate with name=block_title %}«{{ name }}» блогын түзету{% endblocktranslate %}</p>
+</div>
+{% if errors %}
+<div class="mx-4 mt-4 flex gap-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800 ring-1 ring-rose-200 sm:mx-6" role="alert">
+  {% icon "exclamation-triangle" "size-5" %}
+  <ul class="space-y-1">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
