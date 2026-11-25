@@ -1,12 +1,14 @@
-"""Claude API арқылы карточка жасау (ТЗ, 5-бөлім).
+"""ЖИ арқылы карточка жасау (ТЗ, 5-бөлім): Claude (Anthropic) немесе ChatGPT (OpenAI).
 
-ЖИ еркін мәтін жазбайды: қатаң JSON қайтарады (structured outputs), сервер оны Pydantic-пен
-тексереді. Жарамсыз болса, қатесін көрсетіп бір рет қайта сұрайды. Кілт тек серверде.
+Провайдерді .env-тегі AI_PROVIDER таңдайды. ЖИ еркін мәтін жазбайды: қатаң JSON қайтарады
+(structured outputs), сервер оны Pydantic-пен тексереді. Жарамсыз болса, қатесін көрсетіп бір рет
+қайта сұрайды. Кілттер тек серверде.
 """
 
 import json
 import logging
 import time
+from dataclasses import dataclass
 from typing import Literal, Union
 
 import anthropic
@@ -317,10 +319,50 @@ def validate_card(card, n):
     return problems
 
 
-# ---------------------------------------------------------------- Claude API шақыру
+# ---------------------------------------------------------------- ЖИ провайдерлері: Claude немесе ChatGPT
+#
+# .env-тегі AI_PROVIDER таңдайды: anthropic (Claude) немесе openai (ChatGPT).
+# Промпт, JSON схемасы, тексеру және қайта сұрау екеуіне ортақ; тек шақыру бөлігі бөлек.
+
+PROVIDERS = ("anthropic", "openai")
+# reasoning_effort параметрін тек ойлайтын модельдер қабылдайды
+OPENAI_REASONING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
+
+
+@dataclass
+class Reply:
+    """Провайдердің жауабы ортақ түрде."""
+
+    text: str
+    stop: str  # "end" | "max_tokens" | "refusal"
+    tokens_in: int
+    tokens_out: int
+    model: str
+
+
+def provider():
+    return settings.AI_PROVIDER
+
+
+def model_name():
+    return settings.OPENAI_MODEL if provider() == "openai" else settings.ANTHROPIC_MODEL
 
 
 def _client():
+    name = provider()
+    if name not in PROVIDERS:
+        raise GenerationError(
+            "ЖИ дұрыс бапталмаған (.env: AI_PROVIDER). Әкімшіге хабарласыңыз.", f"unknown AI_PROVIDER={name!r}"
+        )
+    if name == "openai":
+        if not settings.OPENAI_API_KEY:
+            raise GenerationError(
+                "ЖИ әлі бапталмаған: .env файлына OPENAI_API_KEY жазылмаған. Әкімшіге хабарласыңыз.",
+                "OPENAI_API_KEY is empty",
+            )
+        import openai
+
+        return openai.OpenAI(api_key=settings.OPENAI_API_KEY, timeout=TIMEOUT_SECONDS, max_retries=1)
     if not settings.ANTHROPIC_API_KEY:
         raise GenerationError(
             "ЖИ әлі бапталмаған: .env файлына ANTHROPIC_API_KEY жазылмаған. Әкімшіге хабарласыңыз.",
@@ -329,8 +371,8 @@ def _client():
     return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=TIMEOUT_SECONDS, max_retries=1)
 
 
-def _create(client, system, messages, schema):
-    return client.beta.messages.create(
+def _create_anthropic(client, system, messages, schema, schema_name):
+    response = client.beta.messages.create(
         model=settings.ANTHROPIC_MODEL,
         max_tokens=MAX_TOKENS,
         system=system,
@@ -342,53 +384,118 @@ def _create(client, system, messages, schema):
         betas=[FALLBACK_BETA],
         fallbacks="default",
     )
+    usage = getattr(response, "usage", None)
+    return Reply(
+        text="".join(block.text for block in response.content if getattr(block, "type", None) == "text"),
+        stop={"refusal": "refusal", "max_tokens": "max_tokens"}.get(response.stop_reason, "end"),
+        tokens_in=getattr(usage, "input_tokens", 0) or 0,
+        tokens_out=getattr(usage, "output_tokens", 0) or 0,
+        model=getattr(response, "model", None) or settings.ANTHROPIC_MODEL,
+    )
 
 
-def _response_text(response):
-    return "".join(block.text for block in response.content if getattr(block, "type", None) == "text")
+def _openai_schema(node):
+    """OpenAI strict режиміне бейімдеу: const → enum, minItems алынады (сипаттамада қалады)."""
+    if isinstance(node, list):
+        return [_openai_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    node = {key: _openai_schema(value) for key, value in node.items() if key != "minItems"}
+    if "const" in node:
+        value = node.pop("const")
+        node["enum"] = [value]
+        if isinstance(value, str):
+            node["type"] = "string"
+    return node
 
 
-def _api_error_message(exc):
-    if isinstance(exc, anthropic.APITimeoutError):
-        return "ЖИ уақытында жауап бермеді. Бір минуттан кейін қайта көріңіз."
-    if isinstance(exc, anthropic.APIConnectionError):
-        return "ЖИ қызметіне қосылу мүмкін болмады. Интернет байланысын тексеріңіз."
-    if isinstance(exc, anthropic.AuthenticationError):
-        return "ЖИ кілті жарамсыз. Әкімшіге хабарласыңыз."
-    if isinstance(exc, anthropic.RateLimitError):
-        return "Қазір сұраныс тым көп. Бір минуттан кейін қайта көріңіз."
-    return "ЖИ қызметі уақытша қолжетімсіз. Біраз уақыттан кейін қайта көріңіз."
+def _create_openai(client, system, messages, schema, schema_name):
+    params = {
+        "model": settings.OPENAI_MODEL,
+        "messages": [{"role": "system", "content": system}, *messages],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": schema_name, "schema": _openai_schema(schema), "strict": True},
+        },
+        "max_completion_tokens": MAX_TOKENS,
+    }
+    effort = settings.OPENAI_REASONING_EFFORT
+    if effort and settings.OPENAI_MODEL.startswith(OPENAI_REASONING_PREFIXES):
+        params["reasoning_effort"] = effort
+    response = client.chat.completions.create(**params)
+    choice = response.choices[0]
+    message = choice.message
+    if getattr(message, "refusal", None) or choice.finish_reason == "content_filter":
+        stop = "refusal"
+    elif choice.finish_reason == "length":
+        stop = "max_tokens"
+    else:
+        stop = "end"
+    usage = getattr(response, "usage", None)
+    return Reply(
+        text=message.content or "",
+        stop=stop,
+        tokens_in=getattr(usage, "prompt_tokens", 0) or 0,
+        tokens_out=getattr(usage, "completion_tokens", 0) or 0,
+        model=getattr(response, "model", None) or settings.OPENAI_MODEL,
+    )
+
+
+def _api_error(exc):
+    """Екі SDK-дың қателерін (аттары бірдей) мұғалімге түсінікті хабарламаға айналдырады."""
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "APIError" not in names:
+        return None
+    text = " ".join(str(part) for part in (exc, getattr(exc, "code", ""), getattr(exc, "body", ""))).lower()
+    if "insufficient_quota" in text or "exceeded your current quota" in text or "credit balance" in text:
+        message = "ЖИ аккаунтының балансы таусылған. Әкімшіге хабарласыңыз."
+    elif "APITimeoutError" in names:
+        message = "ЖИ уақытында жауап бермеді. Бір минуттан кейін қайта көріңіз."
+    elif "APIConnectionError" in names:
+        message = "ЖИ қызметіне қосылу мүмкін болмады. Интернет байланысын тексеріңіз."
+    elif names & {"AuthenticationError", "PermissionDeniedError"}:
+        message = "ЖИ кілті жарамсыз. Әкімшіге хабарласыңыз."
+    elif "NotFoundError" in names and "model" in text:
+        message = "ЖИ моделі табылмады (.env-тегі модель атауын тексеріңіз). Әкімшіге хабарласыңыз."
+    elif "RateLimitError" in names:
+        message = "Қазір сұраныс тым көп. Бір минуттан кейін қайта көріңіз."
+    else:
+        message = "ЖИ қызметі уақытша қолжетімсіз. Біраз уақыттан кейін қайта көріңіз."
+    return GenerationError(message, f"{type(exc).__name__}: {exc}")
 
 
 def _run(*, teacher, card, kind, system, user_text, schema_cls, validate):
-    """Claude-ты шақырады, жауапты тексереді, жарамсыз болса бір рет қайта сұрайды.
+    """ЖИ-ді шақырады, жауапты тексереді, жарамсыз болса бір рет қайта сұрайды.
 
     Әр генерация GenerationLog-қа бір жол болып жазылады (күнделік шектеу осы бойынша саналады).
     """
     started = time.monotonic()
-    log = GenerationLog(teacher=teacher, card=card, kind=kind, model=settings.ANTHROPIC_MODEL)
+    log = GenerationLog(teacher=teacher, card=card, kind=kind, model=model_name())
     try:
         client = _client()
+        create = _create_openai if provider() == "openai" else _create_anthropic
         schema = anthropic.transform_schema(schema_cls)
         messages = [{"role": "user", "content": user_text}]
         for attempt in (1, 2):
             try:
-                response = _create(client, system, messages, schema)
-            except anthropic.APIError as exc:
-                raise GenerationError(_api_error_message(exc), f"{type(exc).__name__}: {exc}") from exc
+                reply = create(client, system, messages, schema, schema_cls.__name__)
+            except Exception as exc:
+                error = _api_error(exc)
+                if error is None:
+                    raise
+                raise error from exc
 
-            usage = getattr(response, "usage", None)
-            log.tokens_in += getattr(usage, "input_tokens", 0) or 0
-            log.tokens_out += getattr(usage, "output_tokens", 0) or 0
-            log.model = getattr(response, "model", None) or log.model
+            log.tokens_in += reply.tokens_in
+            log.tokens_out += reply.tokens_out
+            log.model = reply.model or log.model
 
-            if response.stop_reason == "refusal":
+            if reply.stop == "refusal":
                 raise GenerationError(
-                    "ЖИ бұл сұранысты орындаудан бас тартты. Есепті басқаша жазып көріңіз.", "stop_reason=refusal"
+                    "ЖИ бұл сұранысты орындаудан бас тартты. Есепті басқаша жазып көріңіз.", "stop=refusal"
                 )
-            text = _response_text(response)
+            text = reply.text
             try:
-                if response.stop_reason == "max_tokens":
+                if reply.stop == "max_tokens":
                     raise ValueError("Жауап тым ұзын болып, үзіліп қалды. Мәтінді қысқарт.")
                 result = schema_cls.model_validate_json(text)
                 problems = validate(result)

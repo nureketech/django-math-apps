@@ -1,6 +1,7 @@
 Django==5.2.19
 django-tailwind-cli==4.10.0
 anthropic==2.14.0
+openai==3.59.0
 pydantic==2.14.4
 simpleeval==1.0.8
 qrcode==8.2

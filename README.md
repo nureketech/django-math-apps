@@ -25,8 +25,29 @@
    DJANGO_SECRET_KEY=кез-келген-ұзын-кездейсоқ-мәтін
    DJANGO_DEBUG=True
    ALLOWED_HOSTS=localhost,127.0.0.1,*
-   ANTHROPIC_API_KEY=сіздің-кілтіңіз
    SITE_URL=http://127.0.0.1:8000
+
+   AI_PROVIDER=openai
+   OPENAI_API_KEY=сіздің-кілтіңіз
+   ```
+
+   ЖИ ретінде ChatGPT (OpenAI) немесе Claude (Anthropic) қолдануға болады — `AI_PROVIDER` жолымен таңдайсыз:
+
+   | Провайдер | `.env` | Кілт қайдан алынады |
+   | --- | --- | --- |
+   | ChatGPT | `AI_PROVIDER=openai`, `OPENAI_API_KEY=...`, `OPENAI_MODEL=gpt-5-mini` | <https://platform.openai.com/api-keys> |
+   | Claude | `AI_PROVIDER=anthropic`, `ANTHROPIC_API_KEY=...`, `ANTHROPIC_MODEL=claude-sonnet-5-5` | <https://console.anthropic.com> |
+
+   Екеуі де ақылы (токен бойынша): бір карточка шамамен бірнеше цент тұрады. Кілтті ешкімге жібермеңіз және чатқа жазбаңыз — ол тек `.env` файлында тұрады.
+
+   ЖИ дұрыс бапталғанын тексеру (бірінші команда ақысыз, екіншісі бір генерация жұмсайды):
+
+   ```powershell
+   .venv\Scripts\python.exe manage.py try_ai --models
+   ```
+
+   ```powershell
+   .venv\Scripts\python.exe manage.py try_ai
    ```
 
 4. Деректер қорын дайындаңыз және әкімші аккаунтын жасаңыз:

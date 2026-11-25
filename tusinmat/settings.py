@@ -150,7 +150,13 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
 
-# ЖИ (Claude API) — кілт тек серверде
+# ЖИ — кілттер тек серверде. AI_PROVIDER: anthropic (Claude) немесе openai (ChatGPT)
+AI_PROVIDER = (os.environ.get("AI_PROVIDER", "") or "anthropic").strip().lower()
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "") or "gpt-5-mini"
+# Ойлайтын модельдер үшін (gpt-5, o-сериясы): low — жылдам, medium/high — баяу, бірақ мұқият
+OPENAI_REASONING_EFFORT = os.environ.get("OPENAI_REASONING_EFFORT", "") or "low"
+
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "") or "claude-sonnet-5-5"
 # Ойлану тереңдігі: low — жылдам (60 секундқа сыю үшін), medium/high — баяу, бірақ мұқият

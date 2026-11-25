@@ -280,6 +280,113 @@ class GenerateCardTests(TestCase):
         )
 
 
+# ---------------------------------------------------------------- ChatGPT (OpenAI) провайдері
+
+
+def openai_response(payload, finish_reason="stop", refusal=None, model="gpt-5-mini"):
+    text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    return SimpleNamespace(
+        model=model,
+        choices=[SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=text, refusal=refusal))],
+        usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=2000),
+    )
+
+
+class FakeOpenAIClient:
+    """client.chat.completions.create(...) шақыруларын жазып алып, дайын жауаптарды қайтарады."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs):
+        self.calls.append(kwargs)
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+@override_settings(AI_PROVIDER="openai", OPENAI_API_KEY="test-openai-key", OPENAI_MODEL="gpt-5-mini", ANTHROPIC_API_KEY="")
+class OpenAIProviderTests(TestCase):
+    def setUp(self):
+        self.teacher = make_teacher()
+
+    def generate(self, client):
+        with mock.patch.object(ai, "_client", return_value=client):
+            return ai.generate_card(
+                teacher=self.teacher, source_text="Такси есебі", grade=8, language="kk", n_questions=6, difficulty="medium"
+            )
+
+    def test_valid_response_uses_strict_json_schema(self):
+        client = FakeOpenAIClient(openai_response(TAXI_CARD))
+        card, log = self.generate(client)
+        self.assertEqual(card.understand.final_answer, "2200 теңге")
+        call = client.calls[0]
+        self.assertEqual(call["model"], "gpt-5-mini")
+        self.assertEqual(call["messages"][0]["role"], "system")
+        self.assertIn("Сынып: 8", call["messages"][0]["content"])
+        self.assertEqual(call["messages"][1]["role"], "user")
+        fmt = call["response_format"]
+        self.assertEqual(fmt["type"], "json_schema")
+        self.assertTrue(fmt["json_schema"]["strict"])
+        schema_text = json.dumps(fmt["json_schema"]["schema"])
+        self.assertNotIn('"const"', schema_text)
+        self.assertNotIn('"minItems"', schema_text)
+        self.assertEqual(call["reasoning_effort"], "low")
+        log.refresh_from_db()
+        self.assertTrue(log.ok)
+        self.assertEqual((log.model, log.tokens_in, log.tokens_out), ("gpt-5-mini", 1000, 2000))
+
+    @override_settings(OPENAI_MODEL="gpt-4.1")
+    def test_non_reasoning_model_gets_no_reasoning_effort(self):
+        client = FakeOpenAIClient(openai_response(TAXI_CARD, model="gpt-4.1"))
+        self.generate(client)
+        self.assertNotIn("reasoning_effort", client.calls[0])
+
+    def test_invalid_then_valid_is_retried(self):
+        client = FakeOpenAIClient(openai_response("{bad"), openai_response(TAXI_CARD))
+        card, log = self.generate(client)
+        self.assertEqual(len(client.calls), 2)
+        self.assertEqual([m["role"] for m in client.calls[1]["messages"]], ["system", "user", "assistant", "user"])
+        log.refresh_from_db()
+        self.assertEqual(log.tokens_out, 4000)
+
+    def test_refusal_and_length(self):
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(FakeOpenAIClient(openai_response("", refusal="I can't help with that")))
+        self.assertIn("бас тартты", ctx.exception.user_message)
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(FakeOpenAIClient(openai_response("{", finish_reason="length"), openai_response("{", finish_reason="length")))
+        self.assertIn("талапқа сай болмады", ctx.exception.user_message)
+
+    def test_quota_error_is_friendly(self):
+        import httpx2
+        import openai
+
+        request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+        response = httpx2.Response(429, request=request)
+        error = openai.RateLimitError(
+            "You exceeded your current quota", response=response, body={"error": {"code": "insufficient_quota"}}
+        )
+        with self.assertRaises(ai.GenerationError) as ctx:
+            self.generate(FakeOpenAIClient(error))
+        self.assertIn("балансы таусылған", ctx.exception.user_message)
+
+    @override_settings(OPENAI_API_KEY="")
+    def test_missing_openai_key(self):
+        with self.assertRaises(ai.GenerationError) as ctx:
+            ai.generate_card(teacher=self.teacher, source_text="x", grade=8, language="kk", n_questions=6, difficulty="medium")
+        self.assertIn("OPENAI_API_KEY", ctx.exception.user_message)
+
+    @override_settings(AI_PROVIDER="gemini")
+    def test_unknown_provider(self):
+        with self.assertRaises(ai.GenerationError) as ctx:
+            ai.generate_card(teacher=self.teacher, source_text="x", grade=8, language="kk", n_questions=6, difficulty="medium")
+        self.assertIn("AI_PROVIDER", ctx.exception.user_message)
+
+
 # ---------------------------------------------------------------- Беттер
 
 
