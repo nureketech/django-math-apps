@@ -39,6 +39,15 @@ def index(sequence, i):
 
 
 @register.filter
+def letter(i):
+    """Нұсқа әрпі: 0 → A, 1 → B, ..."""
+    try:
+        return "ABCDEFGH"[int(i)]
+    except (IndexError, ValueError, TypeError):
+        return "?"
+
+
+@register.filter
 def display_name(user):
     """Мұғалімнің аты-жөні; профилі жоқ болса (мысалы, admin) — email немесе логин."""
     from core.models import teacher_name

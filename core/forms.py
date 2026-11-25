@@ -158,6 +158,67 @@ class CardCreateForm(forms.Form):
     )
 
 
+class AssignmentForm(forms.Form):
+    """F6: сыныпқа беру — сынып атауы, режим, сауалнама."""
+
+    class_label = forms.CharField(
+        label="Сынып атауы",
+        max_length=50,
+        error_messages=REQUIRED,
+        widget=text_input("Мысалы: 8 «А»", autofocus=True),
+    )
+    mode = forms.ChoiceField(
+        label="Режим",
+        initial="practice",
+        choices=[
+            ("practice", "Жаттығу"),
+            ("pre", "Алдын ала тест"),
+            ("post", "Кейінгі тест"),
+        ],
+        error_messages=REQUIRED,
+        widget=forms.RadioSelect,
+    )
+    survey_enabled = forms.BooleanField(
+        label="Тесттен кейін қысқа сауалнама (1–5 баға)",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "size-5 rounded accent-indigo-600"}),
+    )
+
+
+class StudentNameForm(forms.Form):
+    student_name = forms.CharField(
+        label="Атыңыз немесе лақап атыңыз",
+        max_length=60,
+        error_messages={**REQUIRED, "max_length": "Ат тым ұзын (ең көбі 60 таңба)."},
+        widget=forms.TextInput(
+            attrs={
+                "class": "input text-lg",
+                "placeholder": "Мысалы: Айбек",
+                "autocomplete": "off",
+                "autofocus": True,
+                "enterkeyhint": "go",
+            }
+        ),
+    )
+
+    def clean_student_name(self):
+        name = " ".join(self.cleaned_data["student_name"].split())
+        if not name:
+            raise forms.ValidationError("Атыңызды жазыңыз.")
+        return name
+
+
+LIKERT_CHOICES = [(i, str(i)) for i in range(1, 6)]
+
+
+class SurveyForm(forms.Form):
+    q1 = forms.TypedChoiceField(choices=LIKERT_CHOICES, coerce=int, widget=forms.RadioSelect)
+    q2 = forms.TypedChoiceField(choices=LIKERT_CHOICES, coerce=int, widget=forms.RadioSelect)
+    q3 = forms.TypedChoiceField(choices=LIKERT_CHOICES, coerce=int, widget=forms.RadioSelect)
+    q4 = forms.TypedChoiceField(choices=LIKERT_CHOICES, coerce=int, widget=forms.RadioSelect)
+    comment = forms.CharField(max_length=500, required=False)
+
+
 # ---------------------------------------------------------------- Блокты түзету (мұғалім)
 
 

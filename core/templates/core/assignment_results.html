@@ -1,0 +1,85 @@
+{% extends "core/base.html" %}
+{% load static i18n ui %}
+{% block title %}{% translate "Нәтижелер" %} · {{ assignment.code }}{% endblock %}
+{% block scripts %}<script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>{% endblock %}
+{% block content %}
+<div x-data="liveResults('{% url 'assignment_results_json' assignment.pk %}')" class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+  {{ data|json_script:"initial-results" }}
+  <a href="{% url 'card_detail' card.pk %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800">{% icon "arrow-left" "size-4" %}{{ card.title }}</a>
+  <div class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="page-title mr-2">{% translate "Нәтижелер" %}: {{ assignment.class_label }}</h1>
+        <span class="badge bg-indigo-50 text-indigo-700">{{ assignment.get_mode_display }}</span>
+        <span class="badge font-mono tracking-widest bg-slate-100 text-slate-700">{{ assignment.code }}</span>
+        <span class="badge" :class="data && data.is_open ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'" x-text="data && data.is_open ? '{% translate "Ашық" %}' : '{% translate "Жабық" %}'"></span>
+      </div>
+      <p class="mt-2 flex items-center gap-2 text-sm text-slate-500"><span class="relative flex size-2.5"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75 motion-reduce:hidden"></span><span class="relative inline-flex size-2.5 rounded-full bg-emerald-500"></span></span>{% translate "Әр 3 секунд сайын өздігінен жаңарады" %}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="{% url 'assignment_detail' assignment.pk %}" class="btn btn-secondary">{% icon "qr-code" %}QR</a>
+      <a href="{% url 'assignment_results_csv' assignment.pk %}" class="btn btn-secondary">{% icon "arrow-down-tray" %}CSV (Excel)</a>
+      <form method="post" action="{% url 'assignment_toggle' assignment.pk %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'assignment_results' assignment.pk %}">
+        {% if assignment.is_open %}<button type="submit" class="btn btn-ghost text-rose-600 hover:bg-rose-50">{% icon "lock-closed" %}{% translate "Жабу" %}</button>{% else %}<button type="submit" class="btn btn-ghost text-emerald-700 hover:bg-emerald-50">{% icon "lock-open" %}{% translate "Ашу" %}</button>{% endif %}
+      </form>
+    </div>
+  </div>
+
+  {# Қысқаша көрсеткіштер #}
+  <dl class="mt-8 grid grid-cols-3 gap-3 sm:gap-4">
+    <div class="panel p-4 sm:p-5"><dt class="text-sm text-slate-500">{% translate "Қосылды" %}</dt><dd class="mt-1 text-3xl font-bold tabular-nums text-slate-900 sm:text-4xl" x-text="data.summary.joined">{{ data.summary.joined }}</dd></div>
+    <div class="panel p-4 sm:p-5"><dt class="text-sm text-slate-500">{% translate "Аяқтады" %}</dt><dd class="mt-1 text-3xl font-bold tabular-nums text-slate-900 sm:text-4xl" x-text="data.summary.finished">{{ data.summary.finished }}</dd></div>
+    <div class="panel p-4 sm:p-5"><dt class="text-sm text-slate-500">{% translate "Орташа нәтиже" %}</dt><dd class="mt-1 text-3xl font-bold tabular-nums text-indigo-600 sm:text-4xl"><span x-text="data.summary.average">{{ data.summary.average }}</span>%</dd></div>
+  </dl>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-5">
+    {# Сұрақтар бойынша диаграмма #}
+    <section class="panel p-5 sm:p-6 lg:col-span-2" aria-labelledby="chart-title">
+      <h2 id="chart-title" class="font-bold text-slate-900">{% translate "Әр сұраққа дұрыс жауап, %" %}</h2>
+      <div class="relative mt-4 h-64"><canvas x-ref="chart" role="img" aria-label="{% translate 'Сұрақтар бойынша дұрыс жауап пайызы' %}"></canvas></div>
+      <ul class="mt-4 grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-slate-600">
+        <template x-for="q in data.questions" :key="q.n">
+          <li class="flex justify-between"><span><span x-text="q.n"></span>{% translate "-сұрақ" %} (<span x-text="levelName(q.level)"></span>)</span><b class="tabular-nums text-slate-800" x-text="q.answered ? q.percent + '%' : '—'"></b></li>
+        </template>
+      </ul>
+    </section>
+
+    {# Оқушылар кестесі #}
+    <section class="panel overflow-hidden lg:col-span-3" aria-labelledby="table-title">
+      <h2 id="table-title" class="border-b border-slate-100 px-5 py-4 font-bold text-slate-900">{% translate "Оқушылар" %}</h2>
+      <p x-show="!data.students.length" class="px-5 py-12 text-center text-slate-500">{% translate "Әзірге ешкім қосылмады. QR-кодты оқушыларға көрсетіңіз." %}</p>
+      <div class="overflow-x-auto" x-show="data.students.length" x-cloak>
+        <table class="w-full min-w-[34rem] text-left">
+          <thead class="text-sm text-slate-500">
+            <tr>
+              <th scope="col" class="px-5 py-2.5 font-semibold">{% translate "Аты" %}</th>
+              <th scope="col" class="px-3 py-2.5 font-semibold">{% translate "Балл" %}</th>
+              <th scope="col" class="px-3 py-2.5 font-semibold">{% translate "Сұрақтар" %}</th>
+              <th scope="col" class="px-3 py-2.5 font-semibold">{% translate "Уақыт" %}</th>
+              <th scope="col" class="px-5 py-2.5 font-semibold">{% translate "Күйі" %}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <template x-for="s in data.students" :key="s.id">
+              <tr x-transition:enter="transition duration-500 ease-out" x-transition:enter-start="-translate-x-2 opacity-0" x-transition:enter-end="translate-x-0 opacity-100" :class="isNew(s.id) ? 'bg-amber-50' : ''" class="transition-colors duration-1000">
+                <td class="px-5 py-3 font-semibold text-slate-900" x-text="s.name"></td>
+                <td class="px-3 py-3 tabular-nums"><b x-text="s.score"></b><span class="text-slate-400"> / <span x-text="s.max"></span></span> <span class="text-sm text-slate-500" x-text="'(' + s.percent + '%)'"></span></td>
+                <td class="px-3 py-3">
+                  <span class="flex gap-1">
+                    <template x-for="(m, i) in s.marks" :key="i">
+                      <span class="grid size-6 place-items-center rounded-md text-xs font-bold" :class="m === true ? 'bg-emerald-100 text-emerald-700' : (m === false ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-400')" :title="(i + 1) + '{% translate "-сұрақ" %}'" x-text="m === true ? '✓' : (m === false ? '✗' : '·')"></span>
+                    </template>
+                  </span>
+                </td>
+                <td class="px-3 py-3 text-sm whitespace-nowrap text-slate-500" x-text="duration(s.duration)"></td>
+                <td class="px-5 py-3"><span class="badge" :class="s.finished ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'" x-text="s.finished ? '{% translate "аяқтады" %}' : '{% translate "тапсырып жатыр" %}'"></span></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

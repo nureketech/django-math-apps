@@ -14,6 +14,20 @@ urlpatterns = [
     path("cards/<int:pk>/block/<str:block>/", views.card_block, name="card_block"),
     path("cards/<int:pk>/block/<str:block>/edit/", views.card_block_edit, name="card_block_edit"),
     path("cards/<int:pk>/block/<str:block>/regenerate/", views.card_block_regenerate, name="card_block_regenerate"),
+    path("cards/<int:pk>/share/", views.card_share, name="card_share"),
+    # Тапсырмалар және нәтижелер (мұғалім)
+    path("assignments/<int:pk>/", views.assignment_detail, name="assignment_detail"),
+    path("assignments/<int:pk>/toggle/", views.assignment_toggle, name="assignment_toggle"),
+    path("assignments/<int:pk>/results/", views.assignment_results, name="assignment_results"),
+    path("assignments/<int:pk>/results.json", views.assignment_results_json, name="assignment_results_json"),
+    path("assignments/<int:pk>/results.csv", views.assignment_results_csv, name="assignment_results_csv"),
+    # Оқушы беті (тіркеусіз)
+    path("s/", views.student_enter, name="student_enter"),
+    path("s/<str:code>/", views.student_page, name="student_page"),
+    path("s/<str:code>/answer/", views.student_answer, name="student_answer"),
+    path("s/<str:code>/finish/", views.student_finish, name="student_finish"),
+    path("s/<str:code>/restart/", views.student_restart, name="student_restart"),
+    path("s/<str:code>/survey/", views.student_survey, name="student_survey"),
     # Мұғалімнің кіруі (Django auth)
     path(
         "accounts/login/",

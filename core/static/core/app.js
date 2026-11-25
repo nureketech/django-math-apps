@@ -536,9 +536,10 @@
     /* ---------------------------------------------------------- Бағаналы диаграмма (Chart.js) */
     var valueLabels = {
       id: "valueLabels",
-      afterDatasetsDraw: function (chart) {
+      afterDatasetsDraw: function (chart, args, options) {
         var meta = chart.getDatasetMeta(0);
-        if (!meta || meta.data.length > 8) return;
+        var suffix = (options && options.suffix) || "";
+        if (!meta || meta.data.length > 12) return;
         var ctx = chart.ctx;
         ctx.save();
         ctx.fillStyle = "#334155";
@@ -546,7 +547,7 @@
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
         meta.data.forEach(function (bar, i) {
-          ctx.fillText(fmt(chart.data.datasets[0].data[i]), bar.x, bar.y - 6);
+          ctx.fillText(fmt(chart.data.datasets[0].data[i]) + suffix, bar.x, bar.y - 6);
         });
         ctx.restore();
       },
@@ -585,6 +586,193 @@
           });
         },
         destroy: function () { if (chart) chart.destroy(); },
+      };
+    });
+
+    /* ---------------------------------------------------------- Оқушы тесті: бір экранда бір сұрақ */
+    function csrfToken() {
+      var meta = document.querySelector('meta[name="csrf-token"]');
+      return meta ? meta.content : "";
+    }
+
+    Alpine.data("quiz", function () {
+      return {
+        i: 0,
+        answers: [],
+        results: [],
+        mode: "practice",
+        url: "",
+        busy: false,
+        init: function () {
+          var d = readJson(this.$el);
+          this.answers = d.answers;
+          this.results = d.results;
+          this.mode = d.mode;
+          this.url = d.answer_url;
+          var first = this.answers.indexOf(null);
+          this.i = first === -1 ? Math.max(0, this.answers.length - 1) : first;
+        },
+        answeredCount: function () {
+          return this.answers.filter(function (a) { return a !== null; }).length;
+        },
+        progress: function () {
+          return this.answers.length ? Math.round((100 * this.answeredCount()) / this.answers.length) : 0;
+        },
+        /* «correct» — дұрыс нұсқа, «wrong» — оқушы таңдаған қате нұсқа */
+        mark: function (q, j) {
+          var a = this.answers[q], r = this.results[q];
+          if (a === null || !r || r.correct === undefined) return "";
+          if (j === r.correct_index) return "correct";
+          if (j === a) return "wrong";
+          return "";
+        },
+        optionClass: function (q, j) {
+          var a = this.answers[q], m = this.mark(q, j);
+          if (a === null) return "bg-white ring-slate-200 hover:bg-indigo-50/60 hover:ring-indigo-400 active:scale-[0.99]";
+          if (m === "correct") return "bg-emerald-50 ring-2 ring-emerald-500 font-semibold text-emerald-900 animate-pop-in";
+          if (m === "wrong") return "bg-rose-50 ring-2 ring-rose-400 text-rose-900 animate-pop-in";
+          if (j === a) return "bg-indigo-50 ring-2 ring-indigo-500 font-semibold text-indigo-900";
+          return "bg-white ring-slate-200 opacity-60";
+        },
+        letterClass: function (q, j) {
+          var a = this.answers[q], m = this.mark(q, j);
+          if (m === "correct") return "bg-emerald-500 text-white";
+          if (m === "wrong") return "bg-rose-500 text-white";
+          if (a !== null && j === a) return "bg-indigo-600 text-white";
+          return "bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700";
+        },
+        choose: function (q, j) {
+          var self = this;
+          if (this.answers[q] !== null || this.busy) return;
+          this.busy = true;
+          this.answers[q] = j;
+          fetch(this.url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+            body: JSON.stringify({ q: q, choice: j }),
+          })
+            .then(function (r) {
+              return r.json().then(function (body) {
+                if (!r.ok) throw new Error(body.error || "");
+                return body;
+              });
+            })
+            .then(function (res) { self.results[q] = res; })
+            .catch(function (e) {
+              self.answers[q] = null;
+              window.toast(e && e.message ? e.message : "Байланыс үзілді. Қайта басып көріңіз.", "error");
+            })
+            .finally(function () { self.busy = false; });
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Нәтиже дөңгелегі + конфетти (80%-дан жоғары) */
+    Alpine.data("resultRing", function (target) {
+      return {
+        target: target,
+        shown: 0,
+        init: function () {
+          var self = this;
+          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            this.shown = target;
+            return;
+          }
+          var start = null;
+          var step = function (t) {
+            if (start === null) start = t;
+            var p = Math.min(1, (t - start) / 1200);
+            self.shown = Math.round(target * (1 - Math.pow(1 - p, 3)));
+            if (p < 1) requestAnimationFrame(step);
+            else self.celebrate();
+          };
+          requestAnimationFrame(step);
+        },
+        celebrate: function () {
+          if (this.target < 80 || !window.confetti) return;
+          var opts = { disableForReducedMotion: true, colors: ["#0ea5e9", "#8b5cf6", "#10b981", "#f59e0b", "#6366f1"] };
+          window.confetti(Object.assign({ particleCount: 140, spread: 80, origin: { y: 0.35 } }, opts));
+          setTimeout(function () { window.confetti(Object.assign({ particleCount: 70, angle: 60, spread: 60, origin: { x: 0 } }, opts)); }, 250);
+          setTimeout(function () { window.confetti(Object.assign({ particleCount: 70, angle: 120, spread: 60, origin: { x: 1 } }, opts)); }, 400);
+        },
+      };
+    });
+
+    /* ---------------------------------------------------------- Тірі нәтижелер: әр 3 секунд сайын */
+    Alpine.data("liveResults", function (url) {
+      var chart = null;
+      var timer = null;
+      var seen = {};
+      var fresh = {};
+      return {
+        data: null,
+        full: false,
+        init: function () {
+          var self = this;
+          var initial = this.$el.querySelector("#initial-results");
+          if (initial) {
+            this.data = JSON.parse(initial.textContent);
+            this.data.students.forEach(function (s) { seen[s.id] = true; });
+          }
+          this.$nextTick(function () { self.drawChart(); });
+          this.poll();
+          timer = setInterval(function () { if (!document.hidden) self.poll(); }, 3000);
+        },
+        destroy: function () { clearInterval(timer); },
+        poll: function () {
+          var self = this;
+          fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) {
+              if (!d) return;
+              d.students.forEach(function (s) {
+                if (!seen[s.id]) { seen[s.id] = true; fresh[s.id] = Date.now(); }
+              });
+              self.data = d;
+              self.drawChart();
+            })
+            .catch(function () {});
+        },
+        isNew: function (id) { return !!fresh[id] && Date.now() - fresh[id] < 2500; },
+        levelName: function (l) { return { A: "А", B: "В", C: "С" }[l] || l; },
+        duration: function (sec) {
+          if (sec === null || sec === undefined) return "—";
+          var m = Math.floor(sec / 60), s = sec % 60;
+          return m ? m + " мин " + s + " с" : s + " с";
+        },
+        drawChart: function () {
+          var canvas = this.$refs.chart;
+          if (!canvas || !window.Chart || !this.data) return;
+          var labels = this.data.questions.map(function (q) { return String(q.n); });
+          var values = this.data.questions.map(function (q) { return q.percent; });
+          if (chart) {
+            chart.data.labels = labels;
+            chart.data.datasets[0].data = values;
+            chart.update();
+            return;
+          }
+          chart = new window.Chart(canvas, {
+            type: "bar",
+            data: { labels: labels, datasets: [{ data: values, backgroundColor: "#6366f1", hoverBackgroundColor: "#4f46e5", borderRadius: 4, borderSkipped: "start", maxBarThickness: 48, categoryPercentage: 0.7 }] },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600 },
+              layout: { padding: { top: 22 } },
+              plugins: {
+                legend: { display: false },
+                valueLabels: { suffix: "%" },
+                tooltip: { callbacks: { title: function (items) { return items[0].label + "-сұрақ"; }, label: function (c) { return c.parsed.y + "%"; } } },
+              },
+              scales: {
+                y: { min: 0, max: 100, grid: { color: COLORS.grid }, border: { display: false }, ticks: { color: COLORS.slate, stepSize: 25, callback: function (v) { return v + "%"; } } },
+                x: { grid: { display: false }, ticks: { color: COLORS.slate } },
+              },
+            },
+            plugins: [valueLabels],
+          });
+        },
       };
     });
   });

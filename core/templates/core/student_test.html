@@ -1,0 +1,98 @@
+{% extends "core/student_base.html" %}
+{% load static i18n ui %}
+{% block title %}{{ card.title }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+{% if show_card %}<link rel="stylesheet" href="{% static 'vendor/jsxgraph/jsxgraph.css' %}">{% endif %}
+{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+{% if show_card %}
+<script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
+<script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
+{% endif %}
+{% endblock %}
+{% block student_header_extra %}<span class="ml-auto max-w-[45%] truncate text-sm text-slate-500">{{ attempt.student_name }}</span>{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-3xl px-4 py-6 sm:py-8" x-data="{ stage: '{% if show_card and not has_answers %}card{% else %}quiz{% endif %}' }">
+  <h1 class="text-[26px] leading-tight font-bold text-slate-900 sm:text-3xl" data-math>{{ card.title }}</h1>
+
+  {% if show_card %}
+  {# Карточка: Түсін → Көр, содан кейін тест #}
+  <div x-show="stage === 'card'" {% if has_answers %}x-cloak{% endif %} class="mt-6 space-y-6">
+    <section class="panel overflow-hidden" aria-labelledby="s-tusin">
+      <h2 id="s-tusin" class="flex items-center gap-3 border-b border-sky-100 bg-sky-50 px-5 py-3.5 text-lg font-bold text-slate-900"><span class="grid size-9 place-items-center rounded-xl bg-sky-500 text-white">{% icon "light-bulb" "size-5" %}</span>{% translate "Түсін" %}</h2>
+      <div class="p-5">{% include "core/partials/understand_view.html" with u=c.understand show_checks=False %}</div>
+    </section>
+    <section class="panel overflow-hidden" aria-labelledby="s-kor">
+      <h2 id="s-kor" class="flex items-center gap-3 border-b border-violet-100 bg-violet-50 px-5 py-3.5 text-lg font-bold text-slate-900"><span class="grid size-9 place-items-center rounded-xl bg-violet-500 text-white">{% icon "eye" "size-5" %}</span>{% translate "Көр" %}</h2>
+      <div class="p-5">{% include "core/partials/see_view.html" with s=c.see %}</div>
+    </section>
+    <button type="button" class="btn btn-lg w-full bg-emerald-500 text-white shadow-sm hover:bg-emerald-600" @click="stage = 'quiz'; window.scrollTo({ top: 0 })">{% icon "check-badge" %}{% translate "Тексер: тестке өту" %}</button>
+  </div>
+  {% else %}
+  <p class="mt-2 text-slate-600">{% if assignment.mode == "pre" %}{% translate "Бұл — сабаққа дейінгі тест. Білетініңізді жазыңыз, қателесуден қорықпаңыз." %}{% else %}{% translate "Сабақтан кейінгі тест. Сәттілік!" %}{% endif %}</p>
+  {% endif %}
+
+  {# Тест: бір экранда бір сұрақ #}
+  <div x-show="stage === 'quiz'" {% if show_card and not has_answers %}x-cloak{% endif %} x-data="quiz" class="mt-6" data-math>
+    {{ quiz|json_script:"quiz-data" }}
+    <div class="mb-5">
+      <div class="mb-2 flex items-center justify-between text-sm font-semibold text-slate-600">
+        <span>{% translate "Сұрақ" %} <span x-text="i + 1"></span> / {{ questions|length }}</span>
+        <span><span x-text="answeredCount()"></span> {% translate "жауап" %}</span>
+      </div>
+      <div class="h-2.5 overflow-hidden rounded-full bg-slate-200" role="progressbar" :aria-valuenow="progress()" aria-valuemin="0" aria-valuemax="100">
+        <div class="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-500" :style="'width:' + progress() + '%'"></div>
+      </div>
+    </div>
+
+    {% for q in questions %}
+    {% with qi=forloop.counter0 %}
+    <section x-show="i === {{ qi }}" {% if not forloop.first %}x-cloak{% endif %} x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="translate-x-4 opacity-0" x-transition:enter-end="translate-x-0 opacity-100" class="panel p-5 sm:p-6" aria-live="polite">
+      {% include "core/partials/level_badge.html" with level=q.level %}
+      <h2 class="mt-3 text-xl leading-snug font-semibold text-slate-900 sm:text-2xl">{{ q.question }}</h2>
+      <div class="mt-5 grid gap-3">
+        {% for opt in q.options %}
+        <button type="button" @click="choose({{ qi }}, {{ forloop.counter0 }})" :disabled="answers[{{ qi }}] !== null || busy"
+                class="group flex min-h-14 w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-lg ring-1 transition duration-200 disabled:cursor-default"
+                :class="optionClass({{ qi }}, {{ forloop.counter0 }})">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg text-sm font-bold" :class="letterClass({{ qi }}, {{ forloop.counter0 }})">{{ forloop.counter0|letter }}</span>
+          <span class="flex-1">{{ opt }}</span>
+          <span x-show="mark({{ qi }}, {{ forloop.counter0 }}) === 'correct'" x-cloak class="text-emerald-600">{% icon "check-circle-solid" "size-7" %}</span>
+          <span x-show="mark({{ qi }}, {{ forloop.counter0 }}) === 'wrong'" x-cloak class="text-rose-500">{% icon "x-circle-solid" "size-7" %}</span>
+        </button>
+        {% endfor %}
+      </div>
+
+      {# Жауаптан кейінгі кері байланыс #}
+      <template x-if="results[{{ qi }}] && results[{{ qi }}].correct !== undefined">
+        <div class="mt-5 rounded-2xl p-4 ring-1 animate-fade-up" :class="results[{{ qi }}].correct ? 'bg-emerald-50 ring-emerald-200' : 'bg-rose-50 ring-rose-200'">
+          <p class="font-bold" :class="results[{{ qi }}].correct ? 'text-emerald-700' : 'text-rose-700'" x-text="results[{{ qi }}].correct ? '{% translate "Дұрыс!" %}' : '{% translate "Қате" %}'"></p>
+          <p class="mt-1 text-slate-700" x-show="results[{{ qi }}].explanation" x-text="results[{{ qi }}].explanation" x-effect="results[{{ qi }}] && $nextTick(() => renderMath($el))"></p>
+        </div>
+      </template>
+      <template x-if="results[{{ qi }}] && results[{{ qi }}].recorded">
+        <p class="mt-5 flex items-center gap-2 rounded-2xl bg-slate-50 p-4 font-semibold text-slate-600 ring-1 ring-slate-200 animate-fade-up">{% icon "check-circle" "size-5 text-indigo-500" %}{% translate "Жауап қабылданды" %}</p>
+      </template>
+
+      <div class="mt-6 flex items-center justify-between gap-3">
+        <button type="button" class="btn btn-ghost" x-show="i > 0" @click="i--">{% icon "chevron-left" %}{% translate "Артқа" %}</button>
+        <span x-show="i === 0"></span>
+        {% if forloop.last %}
+          <button type="button" class="btn btn-primary btn-lg" :disabled="answeredCount() < {{ questions|length }}" @click="$refs.finish.submit()">{% translate "Нәтижені көру" %}{% icon "trophy" %}</button>
+        {% else %}
+          <button type="button" class="btn btn-primary btn-lg" :disabled="answers[{{ qi }}] === null" @click="i++">{% translate "Келесі сұрақ" %}{% icon "arrow-right" %}</button>
+        {% endif %}
+      </div>
+    </section>
+    {% endwith %}
+    {% endfor %}
+
+    <form x-ref="finish" method="post" action="{% url 'student_finish' assignment.code %}" class="hidden">{% csrf_token %}</form>
+  </div>
+
+  <p class="mt-8 flex items-center gap-2 text-xs text-slate-400">{% icon "cpu-chip" "size-4" %}{% translate "ЖИ көмегімен жасалды, мұғалім тексерді:" %} {{ card.author|display_name }}</p>
+</div>
+{% endblock %}

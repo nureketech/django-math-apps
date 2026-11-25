@@ -1,17 +1,24 @@
+import csv
 import json
+import re
 
+import qrcode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
+from qrcode.image.svg import SvgPathImage
 
 from . import ai, checker, forms
 from .forms import CardCreateForm, RegisterForm
-from .models import Assignment, Card, TeacherProfile
+from .models import Assignment, Attempt, Card, SurveyResponse, TeacherProfile
 
 User = get_user_model()
 
@@ -261,3 +268,442 @@ def card_delete(request, pk):
     card.delete()
     messages.success(request, "Карточка жойылды")
     return redirect("dashboard")
+
+
+# ======================================================================== Сыныпқа беру (F6)
+
+
+def qr_svg(url):
+    """Сілтемеге QR-код (SVG, сурет кітапханасыз)."""
+    qr = qrcode.QRCode(
+        error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=2, image_factory=SvgPathImage
+    )
+    qr.add_data(url)
+    qr.make(fit=True)
+    svg = qr.make_image().to_string(encoding="unicode")
+    svg = re.sub(r'\s(width|height)="[^"]*"', "", svg, count=2)
+    return mark_safe(svg.replace("<svg", '<svg class="block h-full w-full" role="img" aria-label="QR"', 1))
+
+
+def student_url(request, assignment):
+    return request.build_absolute_uri(reverse("student_page", args=[assignment.code]))
+
+
+def own_assignment(request, pk):
+    return get_object_or_404(Assignment.objects.select_related("card", "study"), pk=pk, teacher=request.user)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def card_share(request, pk):
+    card = own_card(request, pk)
+    if not card.is_approved:
+        messages.warning(request, "Алдымен карточканы тексеріп, бекітіңіз. Бекітілмеген карточка оқушыға берілмейді.")
+        return redirect("card_detail", pk=card.pk)
+    form = forms.AssignmentForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        assignment = Assignment.objects.create(
+            card=card,
+            teacher=request.user,
+            class_label=form.cleaned_data["class_label"],
+            mode=form.cleaned_data["mode"],
+            survey_enabled=form.cleaned_data["survey_enabled"],
+        )
+        messages.success(request, f"Тапсырма дайын. Коды: {assignment.code}")
+        return redirect("assignment_detail", pk=assignment.pk)
+    assignments = card.assignments.filter(teacher=request.user)
+    return render(request, "core/card_share.html", {"card": card, "form": form, "assignments": assignments})
+
+
+@login_required
+def assignment_detail(request, pk):
+    assignment = own_assignment(request, pk)
+    url = student_url(request, assignment)
+    host = request.get_host().split(":")[0]
+    return render(
+        request,
+        "core/assignment_detail.html",
+        {
+            "assignment": assignment,
+            "card": assignment.card,
+            "url": url,
+            "short_url": url.split("://", 1)[-1].rstrip("/"),
+            "qr": qr_svg(url),
+            "local_host": host in ("localhost", "127.0.0.1", "[::1]"),
+        },
+    )
+
+
+@login_required
+@require_POST
+def assignment_toggle(request, pk):
+    assignment = own_assignment(request, pk)
+    assignment.is_open = not assignment.is_open
+    assignment.save(update_fields=["is_open"])
+    messages.success(request, "Тапсырма ашылды" if assignment.is_open else "Тапсырма жабылды")
+    return redirect(request.POST.get("next") or reverse("assignment_detail", args=[assignment.pk]))
+
+
+# ======================================================================== Нәтижелер (F8)
+
+
+def results_data(assignment):
+    """Нәтижелер: әр оқушының баллы және әр сұрақ бойынша дұрыс жауап %."""
+    questions = assignment.questions
+    n = len(questions)
+    answered = [0] * n
+    correct = [0] * n
+    students = []
+    for attempt in assignment.attempts.order_by("created_at"):
+        answers = list(attempt.answers or [])
+        score = done = 0
+        marks = []
+        for i, q in enumerate(questions):
+            choice = answers[i] if i < len(answers) else None
+            if choice is None:
+                marks.append(None)
+                continue
+            ok = choice == q.get("correct_index")
+            answered[i] += 1
+            done += 1
+            if ok:
+                correct[i] += 1
+                score += 1
+            marks.append(ok)
+        students.append(
+            {
+                "id": attempt.id,
+                "name": attempt.student_name,
+                "score": score,
+                "max": n,
+                "percent": round(100 * score / n) if n else 0,
+                "answered": done,
+                "finished": attempt.is_finished,
+                "duration": attempt.duration_sec,
+                "marks": marks,
+            }
+        )
+    finished = [s for s in students if s["finished"]]
+    return {
+        "students": students,
+        "questions": [
+            {
+                "n": i + 1,
+                "level": q.get("level", ""),
+                "answered": answered[i],
+                "correct": correct[i],
+                "percent": round(100 * correct[i] / answered[i]) if answered[i] else 0,
+            }
+            for i, q in enumerate(questions)
+        ],
+        "summary": {
+            "joined": len(students),
+            "finished": len(finished),
+            "average": round(sum(s["percent"] for s in finished) / len(finished)) if finished else 0,
+        },
+        "is_open": assignment.is_open,
+    }
+
+
+@login_required
+def assignment_results(request, pk):
+    assignment = own_assignment(request, pk)
+    return render(
+        request,
+        "core/assignment_results.html",
+        {"assignment": assignment, "card": assignment.card, "data": results_data(assignment)},
+    )
+
+
+@login_required
+def assignment_results_json(request, pk):
+    return JsonResponse(results_data(own_assignment(request, pk)))
+
+
+@login_required
+def assignment_results_csv(request, pk):
+    assignment = own_assignment(request, pk)
+    data = results_data(assignment)
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="results-{assignment.code}.csv"'
+    response.write("﻿")  # BOM: Excel қазақ әріптерін дұрыс ашуы үшін
+    writer = csv.writer(response, delimiter=";")
+    n = len(data["questions"])
+    writer.writerow(
+        ["Оқушы", "Балл", "Ең жоғары балл", "Пайыз", "Уақыт (сек)", "Күйі"] + [f"{i}-сұрақ" for i in range(1, n + 1)]
+    )
+    for s in data["students"]:
+        writer.writerow(
+            [
+                s["name"],
+                s["score"],
+                s["max"],
+                s["percent"],
+                s["duration"] if s["duration"] is not None else "",
+                "аяқтады" if s["finished"] else "тапсырып жатыр",
+            ]
+            + ["" if m is None else int(m) for m in s["marks"]]
+        )
+    writer.writerow([])
+    writer.writerow(["Сұрақ бойынша дұрыс жауап, %", "", "", "", "", ""] + [q["percent"] for q in data["questions"]])
+    return response
+
+
+# ======================================================================== Оқушы беті (F7)
+
+SESSION_KEY = "attempts"
+
+
+def client_ip(request):
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    return request.META.get("HTTP_X_REAL_IP") or (forwarded.split(",")[0].strip() if forwarded else "") or (
+        request.META.get("REMOTE_ADDR", "")
+    )
+
+
+def rate_limited(request, scope, limit, window=60):
+    """Қарапайым шектеу: бір оқушы (сессия) және бір IP үшін минутына N сұраныс.
+
+    Сыныптағы барлық телефон бір Wi-Fi (бір IP) арқылы шығады, сондықтан IP шегі жоғары.
+    """
+    checks = [(f"rl:{scope}:ip:{client_ip(request)}", limit * 40)]
+    if request.session.session_key:
+        checks.append((f"rl:{scope}:s:{request.session.session_key}", limit))
+    for key, max_count in checks:
+        if cache.add(key, 1, window):
+            continue
+        try:
+            if cache.incr(key) > max_count:
+                return True
+        except ValueError:
+            cache.set(key, 1, window)
+    return False
+
+
+def too_many(request, as_json=False):
+    message = "Сұраныс тым көп. Бір минуттан кейін қайталаңыз."
+    if as_json:
+        return JsonResponse({"error": message}, status=429)
+    return render(request, "core/student_message.html", {"title": "Сәл күте тұрыңыз", "message": message}, status=429)
+
+
+def student_assignment(code):
+    return get_object_or_404(Assignment.objects.select_related("card", "study", "card__author"), code=code.upper())
+
+
+def session_attempt(request, assignment):
+    attempt_id = request.session.get(SESSION_KEY, {}).get(assignment.code)
+    if not attempt_id:
+        return None
+    return Attempt.objects.filter(pk=attempt_id, assignment=assignment).first()
+
+
+def remember_attempt(request, attempt):
+    attempts = request.session.get(SESSION_KEY, {})
+    attempts[attempt.assignment.code] = attempt.pk
+    request.session[SESSION_KEY] = attempts
+
+
+def answer_payload(question, choice, mode):
+    """Сұраққа жауап бергеннен кейін ғана дұрыс жауап жіберіледі. Алдын ала тестте — мүлде жіберілмейді."""
+    if mode == Assignment.Mode.PRE:
+        return {"recorded": True}
+    return {
+        "correct": choice == question.get("correct_index"),
+        "correct_index": question.get("correct_index"),
+        "explanation": question.get("explanation", ""),
+    }
+
+
+def unavailable(request, assignment):
+    """Тапсырманы ашуға бола ма? Болмаса — оқушыға түсінікті хабарлама."""
+    if not assignment.card.is_approved:
+        return render(
+            request,
+            "core/student_message.html",
+            {"title": "Тапсырма әлі дайын емес", "message": "Мұғалім карточканы әлі бекітпеді. Сәл кейінірек қайта ашыңыз."},
+        )
+    if not assignment.is_open:
+        return render(
+            request,
+            "core/student_message.html",
+            {"title": "Тапсырма жабық", "message": "Мұғалім бұл тапсырманы жапты. Сұрағыңыз болса, мұғаліміңізге айтыңыз."},
+        )
+    return None
+
+
+def student_enter(request):
+    """Оқушы кодты қолмен енгізеді: /s/?code=ABC234"""
+    code = re.sub(r"[^A-Za-z0-9]", "", request.GET.get("code", "")).upper()
+    if code:
+        if Assignment.objects.filter(code=code).exists():
+            return redirect("student_page", code=code)
+        return render(request, "core/student_enter.html", {"error": "Мұндай код табылмады. Тақтадағы кодты тексеріңіз.", "code": code})
+    return render(request, "core/student_enter.html")
+
+
+@require_http_methods(["GET", "POST"])
+def student_page(request, code):
+    assignment = student_assignment(code)
+    card = assignment.card
+    attempt = session_attempt(request, assignment)
+
+    # Аяқталған тапсыруды (тапсырма жабылса да) көруге болады
+    if attempt and attempt.is_finished:
+        return student_result(request, assignment, attempt)
+
+    blocked = unavailable(request, assignment)
+    if blocked:
+        return blocked
+
+    if attempt is None:
+        form = forms.StudentNameForm(request.POST or None)
+        if request.method == "POST":
+            if rate_limited(request, "join", 10):
+                return too_many(request)
+            if form.is_valid():
+                attempt = Attempt.objects.create(
+                    assignment=assignment,
+                    student_name=form.cleaned_data["student_name"],
+                    answers=[None] * len(assignment.questions),
+                    max_score=len(assignment.questions),
+                )
+                remember_attempt(request, attempt)
+                return redirect("student_page", code=assignment.code)
+        return render(request, "core/student_name.html", {"assignment": assignment, "card": card, "form": form})
+
+    questions = assignment.questions
+    answers = list(attempt.answers or []) + [None] * max(0, len(questions) - len(attempt.answers or []))
+    quiz = {
+        "mode": assignment.mode,
+        "answers": answers[: len(questions)],
+        "results": [
+            answer_payload(q, answers[i], assignment.mode) if answers[i] is not None else None
+            for i, q in enumerate(questions)
+        ],
+        "answer_url": reverse("student_answer", args=[assignment.code]),
+    }
+    return render(
+        request,
+        "core/student_test.html",
+        {
+            "assignment": assignment,
+            "card": card,
+            "c": card.content,
+            "attempt": attempt,
+            "questions": [{"level": q.get("level"), "question": q.get("question"), "options": q.get("options")} for q in questions],
+            "quiz": quiz,
+            "has_answers": any(a is not None for a in quiz["answers"]),
+            "show_card": assignment.mode == Assignment.Mode.PRACTICE,
+        },
+    )
+
+
+@require_POST
+def student_answer(request, code):
+    assignment = student_assignment(code)
+    if rate_limited(request, "answer", 60):
+        return too_many(request, as_json=True)
+    if not assignment.card.is_approved or not assignment.is_open:
+        return JsonResponse({"error": "Тапсырма жабық."}, status=403)
+    attempt = session_attempt(request, assignment)
+    if attempt is None:
+        return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
+    if attempt.is_finished:
+        return JsonResponse({"error": "Тест аяқталған."}, status=409)
+    questions = assignment.questions
+    try:
+        data = json.loads(request.body or b"{}")
+        index, choice = int(data["q"]), int(data["choice"])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Жауап дұрыс жіберілмеді."}, status=400)
+    if not 0 <= index < len(questions) or not 0 <= choice < len(questions[index].get("options") or []):
+        return JsonResponse({"error": "Жауап дұрыс жіберілмеді."}, status=400)
+
+    with transaction.atomic():
+        attempt = Attempt.objects.select_for_update().get(pk=attempt.pk)
+        answers = list(attempt.answers or []) + [None] * max(0, len(questions) - len(attempt.answers or []))
+        if answers[index] is None:  # бірінші жауап қана есептеледі
+            answers[index] = choice
+            attempt.answers = answers
+            attempt.score = sum(1 for i, q in enumerate(questions) if answers[i] == q.get("correct_index"))
+            attempt.save(update_fields=["answers", "score"])
+        choice = answers[index]
+    return JsonResponse(answer_payload(questions[index], choice, assignment.mode))
+
+
+@require_POST
+def student_finish(request, code):
+    assignment = student_assignment(code)
+    attempt = session_attempt(request, assignment)
+    if attempt and not attempt.is_finished:
+        questions = assignment.questions
+        answers = list(attempt.answers or [])
+        attempt.score = sum(1 for i, q in enumerate(questions) if i < len(answers) and answers[i] == q.get("correct_index"))
+        attempt.max_score = len(questions)
+        attempt.finish()
+        attempt.save(update_fields=["score", "max_score", "finished_at", "duration_sec"])
+    return redirect("student_page", code=assignment.code)
+
+
+@require_POST
+def student_restart(request, code):
+    """Жаттығу режимінде тестті қайта тапсыру (сол атпен жаңа тапсыру)."""
+    assignment = student_assignment(code)
+    attempt = session_attempt(request, assignment)
+    if attempt and attempt.is_finished and assignment.mode == Assignment.Mode.PRACTICE and assignment.is_open:
+        if rate_limited(request, "join", 10):
+            return too_many(request)
+        new = Attempt.objects.create(
+            assignment=assignment,
+            student_name=attempt.student_name,
+            answers=[None] * len(assignment.questions),
+            max_score=len(assignment.questions),
+        )
+        remember_attempt(request, new)
+    return redirect("student_page", code=assignment.code)
+
+
+def student_result(request, assignment, attempt):
+    questions = assignment.questions
+    answers = list(attempt.answers or [])
+    review = []
+    if assignment.mode != Assignment.Mode.PRE:
+        for i, q in enumerate(questions):
+            choice = answers[i] if i < len(answers) else None
+            review.append({**q, "choice": choice, "is_correct": choice == q.get("correct_index")})
+    survey_done = attempt.pk in request.session.get("surveys", [])
+    return render(
+        request,
+        "core/student_result.html",
+        {
+            "assignment": assignment,
+            "card": assignment.card,
+            "attempt": attempt,
+            "review": review,
+            "show_survey": assignment.survey_enabled and not survey_done,
+            "survey_done": survey_done,
+            "survey_form": forms.SurveyForm(),
+            "survey_questions": SurveyResponse.QUESTIONS,
+            "can_restart": assignment.mode == Assignment.Mode.PRACTICE and assignment.is_open,
+        },
+    )
+
+
+@require_POST
+def student_survey(request, code):
+    assignment = student_assignment(code)
+    attempt = session_attempt(request, assignment)
+    done = request.session.get("surveys", [])
+    if not attempt or not attempt.is_finished or not assignment.survey_enabled or attempt.pk in done:
+        return redirect("student_page", code=assignment.code)
+    if rate_limited(request, "survey", 5):
+        return too_many(request)
+    form = forms.SurveyForm(request.POST)
+    if form.is_valid():
+        SurveyResponse.objects.create(assignment=assignment, student_name=attempt.student_name, **form.cleaned_data)
+        request.session["surveys"] = done + [attempt.pk]
+        messages.success(request, "Рақмет! Пікіріңіз жіберілді.")
+    else:
+        messages.error(request, "Барлық сұраққа 1-ден 5-ке дейін баға қойыңыз.")
+    return redirect("student_page", code=assignment.code)

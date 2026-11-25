@@ -1,0 +1,19 @@
+{% extends "core/student_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Кодты енгізу" %}{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-md px-4 py-12 sm:py-16">
+  <div class="text-center">
+    <span class="mx-auto grid size-16 place-items-center rounded-3xl bg-indigo-600 text-white shadow-sm">{% icon "qr-code" "size-8" %}</span>
+    <h1 class="mt-6 text-3xl font-bold text-slate-900">{% translate "Тапсырма коды" %}</h1>
+    <p class="mt-2 text-slate-600">{% translate "Мұғалім тақтаға жазған 6 таңбалы кодты енгізіңіз." %}</p>
+  </div>
+  <form method="get" class="panel mt-8 space-y-4 p-6">
+    <label for="code" class="sr-only">{% translate "Код" %}</label>
+    <input id="code" name="code" value="{{ code|default:'' }}" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus required
+           class="input text-center font-mono text-3xl font-bold tracking-[0.3em] uppercase" placeholder="ABC234">
+    {% if error %}<p class="field-error text-center" role="alert">{{ error }}</p>{% endif %}
+    <button type="submit" class="btn btn-primary btn-lg w-full">{% translate "Кіру" %}{% icon "arrow-right" %}</button>
+  </form>
+</div>
+{% endblock %}

@@ -26,6 +26,13 @@
           <a href="{% url 'login' %}" class="btn btn-secondary btn-lg w-full sm:w-auto">{% translate "Кіру" %}</a>
         {% endif %}
       </div>
+      {# Оқушыға: тапсырма кодын енгізу #}
+      <form method="get" action="{% url 'student_enter' %}" class="mx-auto mt-8 flex max-w-sm items-center gap-2 rounded-2xl bg-white/80 p-2 shadow-sm ring-1 ring-slate-200">
+        <label for="home-code" class="sr-only">{% translate "Тапсырма коды" %}</label>
+        <span class="pl-2 text-slate-400">{% icon "qr-code" %}</span>
+        <input id="home-code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="{% translate 'Оқушы: кодты жазыңыз' %}" class="min-w-0 flex-1 border-0 bg-transparent py-2 font-mono text-lg tracking-widest uppercase placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:normal-case focus:ring-0 focus:outline-none">
+        <button type="submit" class="btn btn-primary min-h-10 px-4">{% translate "Кіру" %}</button>
+      </form>
     </div>
   </div>
 </section>

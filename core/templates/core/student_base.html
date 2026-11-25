@@ -1,0 +1,14 @@
+{% extends "core/base.html" %}
+{% load i18n ui %}
+{% block header %}
+<header class="border-b border-slate-200/70 bg-white/90 backdrop-blur">
+  <div class="mx-auto flex h-14 max-w-3xl items-center gap-2.5 px-4">
+    <span class="grid size-8 place-items-center rounded-xl bg-indigo-600 text-white">{% icon "light-bulb" "size-5" %}</span>
+    <span class="font-bold tracking-tight text-slate-900">Түсін<span class="text-indigo-600">Мат</span></span>
+    {% block student_header_extra %}{% endblock %}
+  </div>
+</header>
+{% endblock %}
+{% block footer %}
+<footer class="py-6 text-center text-xs text-slate-400">{% translate "ТүсінМат · тек атыңыз сақталады" %}</footer>
+{% endblock %}

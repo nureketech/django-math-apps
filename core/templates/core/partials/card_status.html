@@ -24,7 +24,7 @@
     </form>
     <span class="btn btn-secondary cursor-not-allowed opacity-50" title="{% translate 'Алдымен карточканы бекітіңіз' %}" aria-disabled="true">{% icon "qr-code" %}{% translate "Сыныпқа беру" %}</span>
   {% else %}
-    <span class="btn btn-primary cursor-not-allowed opacity-60" title="{% translate '4-кезеңде қосылады' %}" aria-disabled="true">{% icon "qr-code" %}{% translate "Сыныпқа беру" %}</span>
+    <a href="{% url 'card_share' card.pk %}" class="btn btn-primary">{% icon "qr-code" %}{% translate "Сыныпқа беру" %}</a>
   {% endif %}
   <span class="btn btn-secondary cursor-not-allowed opacity-50" title="{% translate '5-кезеңде қосылады' %}" aria-disabled="true">{% icon "building-library" %}{% translate "Кітапханаға жариялау" %}</span>
   <button type="button" class="btn btn-secondary" @click="toggle()">{% icon "arrows-pointing-out" %}{% translate "Проектор режимі" %}</button>

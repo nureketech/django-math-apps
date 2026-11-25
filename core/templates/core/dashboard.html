@@ -51,16 +51,18 @@
               <th scope="col" class="px-5 py-3 font-semibold">{% translate "Карточка" %}</th>
               <th scope="col" class="px-5 py-3 font-semibold">{% translate "Режим" %}</th>
               <th scope="col" class="px-5 py-3 font-semibold">{% translate "Күйі" %}</th>
+              <th scope="col" class="px-5 py-3"><span class="sr-only">{% translate "Әрекеттер" %}</span></th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
             {% for a in assignments %}
             <tr>
-              <td class="px-5 py-3 font-mono font-bold tracking-widest text-indigo-700">{{ a.code }}</td>
+              <td class="px-5 py-3"><a href="{% url 'assignment_detail' a.pk %}" class="font-mono font-bold tracking-widest text-indigo-700 hover:underline">{{ a.code }}</a></td>
               <td class="px-5 py-3">{{ a.class_label }}</td>
               <td class="px-5 py-3 text-slate-600">{{ a.card.title }}</td>
               <td class="px-5 py-3 text-slate-600">{{ a.get_mode_display }}</td>
               <td class="px-5 py-3">{% if a.is_open %}<span class="badge bg-emerald-50 text-emerald-700">{% translate "Ашық" %}</span>{% else %}<span class="badge bg-slate-100 text-slate-600">{% translate "Жабық" %}</span>{% endif %}</td>
+              <td class="px-5 py-3 text-right"><a href="{% url 'assignment_results' a.pk %}" class="btn btn-ghost min-h-9 px-3 text-sm">{% icon "chart-bar" "size-4" %}{% translate "Нәтижелер" %}</a></td>
             </tr>
             {% endfor %}
           </tbody>
