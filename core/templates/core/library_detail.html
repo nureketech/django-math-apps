@@ -62,7 +62,7 @@
 
   <section class="panel mt-6 p-5 sm:p-6">
     <h2 class="text-sm font-semibold tracking-wide text-slate-500 uppercase">{% translate "Есеп" %}</h2>
-    <p class="mt-2 text-lg whitespace-pre-line text-slate-800">{{ card.source_text }}</p>
+    <p class="mt-2 text-lg whitespace-pre-line text-slate-800" data-math>{{ card.source_text }}</p>
     {% if card.source_ref %}<p class="mt-3 text-sm text-slate-500">{% translate "Дереккөз:" %} {{ card.source_ref }}</p>{% endif %}
   </section>
 

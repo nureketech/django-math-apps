@@ -109,6 +109,10 @@ html.projector body > footer,
 html.projector .no-projector {
   display: none !important;
 }
+/* Есептің суреті проекторда үлкенірек */
+html.projector .problem-image {
+  max-height: 55vh;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,

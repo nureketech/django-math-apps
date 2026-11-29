@@ -72,6 +72,7 @@ class Card(models.Model):
     difficulty = models.CharField("күрделілік", max_length=10, choices=Difficulty.choices, default=Difficulty.MEDIUM)
     source_text = models.TextField("есеп немесе тақырып")
     source_ref = models.CharField("дереккөз", max_length=300, blank=True)
+    image = models.ImageField("есептің суреті", upload_to="cards/%Y/%m/", blank=True)
     content = models.JSONField("мазмұны", default=dict, blank=True)
     status = models.CharField("күйі", max_length=10, choices=Status.choices, default=Status.DRAFT)
     is_public = models.BooleanField("кітапханада жарияланған", default=False)

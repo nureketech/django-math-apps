@@ -72,6 +72,74 @@
     });
   });
 
+  /* Есептің суреті: таңдау, сүйреп әкелу, Ctrl+V арқылы қою және алдын ала көру */
+  document.addEventListener("alpine:init", function () {
+    function firstImage(files) {
+      return Array.prototype.find.call(files || [], function (f) { return /^image\//.test(f.type); }) || null;
+    }
+    function formatSize(bytes) {
+      return bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + " КБ" : (bytes / 1024 / 1024).toFixed(1) + " МБ";
+    }
+    window.Alpine.data("imagePicker", function (maxMb) {
+      return {
+        preview: null,
+        name: "",
+        size: "",
+        error: "",
+        dragging: false,
+        pick: function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (file) this.show(file);
+          else this.clear();
+        },
+        drop: function (e) {
+          this.dragging = false;
+          this.useFile(firstImage(e.dataTransfer && e.dataTransfer.files));
+        },
+        paste: function (e) {
+          var file = firstImage(e.clipboardData && e.clipboardData.files);
+          if (!file) return; // кәдімгі мәтін — әдеттегідей қойылады
+          e.preventDefault();
+          this.useFile(file);
+        },
+        useFile: function (file) {
+          if (!file) {
+            this.error = "Тек сурет файлын таңдаңыз (JPG, PNG, WEBP).";
+            return;
+          }
+          var transfer = new DataTransfer();
+          transfer.items.add(file);
+          this.$refs.input.files = transfer.files;
+          this.show(file);
+        },
+        show: function (file) {
+          var error = "";
+          if (/hei[cf]/i.test(file.type)) error = "HEIC пішімі қолданылмайды: суретті JPG ретінде сақтаңыз немесе скриншот жүктеңіз.";
+          else if (!/^image\//.test(file.type)) error = "Тек сурет файлын таңдаңыз (JPG, PNG, WEBP).";
+          else if (file.size > maxMb * 1024 * 1024) error = "Сурет тым үлкен: ең көбі " + maxMb + " МБ.";
+          if (error) {
+            this.clear();
+            this.error = error;
+            return;
+          }
+          this.error = "";
+          if (this.preview) URL.revokeObjectURL(this.preview);
+          this.preview = URL.createObjectURL(file);
+          this.name = file.name || "Сурет";
+          this.size = formatSize(file.size);
+        },
+        clear: function () {
+          this.$refs.input.value = "";
+          if (this.preview) URL.revokeObjectURL(this.preview);
+          this.preview = null;
+          this.name = "";
+          this.size = "";
+          this.error = "";
+        },
+      };
+    });
+  });
+
   /* HTMX жауабындағы HX-Trigger: {"toast": {...}} оқиғасы window-ға дейін көтеріліп,
      toaster-дің @toast.window тыңдаушысына өзі жетеді. */
 

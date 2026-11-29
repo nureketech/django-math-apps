@@ -3,6 +3,7 @@ import csv
 import json
 import re
 import socket
+import uuid
 from urllib.parse import urlencode
 
 import qrcode
@@ -11,6 +12,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import F
@@ -21,7 +23,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
 from qrcode.image.svg import SvgPathImage
 
-from . import ai, checker, forms
+from . import ai, checker, forms, images
 from .forms import CardCreateForm, RegisterForm
 from .models import Assignment, Attempt, Card, Report, SurveyResponse, TeacherProfile
 
@@ -105,10 +107,12 @@ def apply_check(card):
 @login_required
 @require_http_methods(["GET", "POST"])
 def card_new(request):
-    form = CardCreateForm(request.POST or None)
+    form = CardCreateForm(request.POST or None, request.FILES or None)
     used = ai.generations_today(request.user)
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
+        image = data.get("image")  # дайын JPEG (forms.clean_image) немесе None
+        image_bytes = image.read() if image else None
         try:
             card_out, log = ai.generate_card(
                 teacher=request.user,
@@ -117,10 +121,15 @@ def card_new(request):
                 language=data["language"],
                 n_questions=data["n_questions"],
                 difficulty=data["difficulty"],
+                image=image_bytes,
             )
         except ai.GenerationError as exc:
             messages.error(request, exc.user_message)
+            if image:
+                messages.info(request, "Суретті қайта таңдаңыз: қауіпсіздік үшін браузер оны сақтамайды.")
         else:
+            # Суреттен оқылған шарт мәтін ретінде сақталады (кітапханада іздеу және «Есеп» бөлімі үшін)
+            problem = (getattr(card_out, "problem", "") or "").strip()
             card = Card(
                 author=request.user,
                 title=card_out.title[:200],
@@ -129,10 +138,12 @@ def card_new(request):
                 topic=card_out.topic[:200],
                 language=data["language"],
                 difficulty=data["difficulty"],
-                source_text=data["source_text"],
+                source_text=problem or data["source_text"],
                 source_ref=data["source_ref"],
                 content=ai.card_content(card_out),
             )
+            if image:
+                card.image.save(image.name, ContentFile(image_bytes), save=False)
             apply_check(card)
             card.save()
             log.card = card
@@ -145,7 +156,12 @@ def card_new(request):
     return render(
         request,
         "core/card_new.html",
-        {"form": form, "generations_today": used, "daily_limit": settings.DAILY_GENERATION_LIMIT},
+        {
+            "form": form,
+            "generations_today": used,
+            "daily_limit": settings.DAILY_GENERATION_LIMIT,
+            "max_image_mb": settings.CARD_IMAGE_MAX_MB,
+        },
     )
 
 
@@ -270,9 +286,42 @@ def card_approve(request, pk):
 @require_POST
 def card_delete(request, pk):
     card = own_card(request, pk)
+    image_name = card.image.name
     card.delete()
+    images.delete_if_unused(image_name, Card)
     messages.success(request, "Карточка жойылды")
     return redirect("dashboard")
+
+
+@login_required
+@require_POST
+def card_image(request, pk):
+    """Есептің суретін қосу, ауыстыру немесе өшіру. Бекітілген карточка қайта «жоба» болады."""
+    card = own_card(request, pk)
+    old_name = card.image.name
+    if request.POST.get("action") == "remove":
+        if not old_name:
+            return redirect("card_detail", pk=card.pk)
+        card.image = ""
+        message = "Сурет өшірілді"
+    else:
+        form = forms.CardImageForm(request.POST, request.FILES)
+        if not form.is_valid():
+            messages.error(request, " ".join(form.errors["image"]))
+            return redirect("card_detail", pk=card.pk)
+        image = form.cleaned_data["image"]
+        card.image.save(image.name, image, save=False)
+        message = "Сурет ауыстырылды" if old_name else "Сурет қосылды"
+    was_approved = card.is_approved
+    if was_approved:
+        card.status = Card.Status.DRAFT
+    card.save()
+    images.delete_if_unused(old_name, Card)
+    if was_approved:
+        messages.warning(request, f"{message}. Карточка өзгерді — қайта бекітіңіз.")
+    else:
+        messages.success(request, message)
+    return redirect("card_detail", pk=card.pk)
 
 
 # ======================================================================== Ортақ кітапхана (F9)
@@ -381,6 +430,10 @@ def library_copy(request, pk):
             status=Card.Status.DRAFT,
             copied_from=original,
         )
+        # Көшірменің суреті — бөлек файл: түпнұсқа өшсе немесе ауысса да, көшірмеде қалады
+        image_bytes = images.read_bytes(original.image)
+        if image_bytes:
+            card.image.save(f"{uuid.uuid4().hex}.jpg", ContentFile(image_bytes), save=True)
         Card.objects.filter(pk=original.pk).update(copies_count=F("copies_count") + 1)
     messages.success(request, "Карточка көшірілді. Енді оны өзгертіп, бекітіп, сыныпқа бере аласыз.")
     return redirect("card_detail", pk=card.pk)

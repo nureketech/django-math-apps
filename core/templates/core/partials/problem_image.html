@@ -1,0 +1,15 @@
+{% load i18n ui %}{# Есептің суреті «Түсін» блогында: басқанда толық экранда ашылады (мұғалім, проектор, оқушы) #}
+<figure x-data="{ zoom: false }" class="mb-6">
+  <button type="button" @click="zoom = true" class="group relative block w-full overflow-hidden rounded-2xl bg-slate-50 ring-1 ring-slate-200 transition hover:ring-sky-300 focus-visible:ring-4 focus-visible:ring-sky-200 focus-visible:outline-none" aria-label="{% translate 'Есептің суретін үлкейту' %}">
+    <img src="{{ card.image.url }}" alt="{% translate 'Есептің суреті' %}" loading="lazy" class="problem-image mx-auto max-h-80 w-auto object-contain sm:max-h-96">
+    <span class="absolute right-2 bottom-2 grid size-9 place-items-center rounded-xl bg-white/90 text-slate-600 shadow-sm ring-1 ring-slate-200 transition group-hover:text-sky-600" aria-hidden="true">{% icon "magnifying-glass-plus" "size-5" %}</span>
+  </button>
+  <figcaption class="mt-2 flex items-center gap-1.5 text-sm text-slate-500">{% icon "photo" "size-4" %}{% translate "Есептің суреті" %}</figcaption>
+  <template x-teleport="body">
+    <div x-show="zoom" x-cloak x-transition.opacity @click="zoom = false" @keydown.escape.window="zoom = false"
+         class="fixed inset-0 z-[70] grid place-items-center bg-slate-950/85 p-3 sm:p-8" role="dialog" aria-modal="true" aria-label="{% translate 'Есептің суреті' %}">
+      <img src="{{ card.image.url }}" alt="{% translate 'Есептің суреті' %}" class="max-h-full max-w-full rounded-xl bg-white object-contain shadow-2xl" @click.stop>
+      <button type="button" class="btn btn-secondary absolute top-3 right-3 shadow-lg" @click="zoom = false">{% icon "x-mark" %}{% translate "Жабу" %}</button>
+    </div>
+  </template>
+</figure>

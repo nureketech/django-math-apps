@@ -1,5 +1,6 @@
 {% load i18n ui %}{# Түсін: қадамдар «Келесі қадам» батырмасымен бір-бірден ашылады (мұғалім мен оқушыға ортақ) #}
 <div x-data="steps({{ u.steps|length }})" data-math @keydown.right.window="if (document.documentElement.classList.contains('projector') && $el.offsetParent) next()" @keydown.page-down.window="if (document.documentElement.classList.contains('projector') && $el.offsetParent) next()">
+  {% if card.image %}{% include "core/partials/problem_image.html" %}{% endif %}
   <ol class="space-y-4">
     {% for step in u.steps %}
     <li x-show="shown >= {{ forloop.counter }}" {% if not forloop.first %}x-cloak{% endif %} x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" class="flex gap-4">

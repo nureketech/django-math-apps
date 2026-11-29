@@ -452,7 +452,7 @@ class CardPagesTests(TestCase):
     def test_form_validation(self):
         response = self.post_new(FakeClient(), source_text="", n_questions=12)
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Бұл өрісті толтырыңыз")
+        self.assertContains(response, "Есепті жазыңыз немесе суретін жүктеңіз")
         self.assertEqual(Card.objects.count(), 0)
 
     def test_other_teacher_card_is_404(self):

@@ -5,6 +5,7 @@
 қайта сұрайды. Кілттер тек серверде.
 """
 
+import base64
 import json
 import logging
 import time
@@ -16,6 +17,7 @@ from django.conf import settings
 from django.utils import timezone
 from pydantic import BaseModel, Field, ValidationError
 
+from . import images
 from .models import Card, GenerationLog
 
 logger = logging.getLogger(__name__)
@@ -201,6 +203,15 @@ class CardOut(BaseModel):
     test: list[Question] | None
 
 
+class CardFromImageOut(CardOut):
+    """Сурет берілгенде: ЖИ есептің шартын суреттен оқып, мәтін ретінде де қайтарады."""
+
+    problem: str = Field(
+        description="Есептің толық шарты мәтінмен: суреттен оқылған (мұғалім мәтін жазса, онымен бірге); "
+        "формулалар $...$ ішінде. Сызбаны сөзбен қысқа сипатта. error толтырылса — бос жол"
+    )
+
+
 class UnderstandOut(BaseModel):
     understand: Understand
 
@@ -240,6 +251,14 @@ USER_PROMPT = """Есеп немесе тақырып:
 {source_text}
 
 Тест сұрақтарының саны: {n}"""
+
+IMAGE_NOTE = """
+
+Есептің суреті қоса берілді. Шартты, сандарды, белгілеулерді және сызбаны суреттен мұқият оқы. Суретте бірнеше есеп болса, мұғалімнің мәтінінде көрсетілгенін, ол жоқ болса — бірінші есепті шеш. Сызба болса, «Көр» блогында оны geometry визуалымен қайта сал (нүкте аттары мен өлшемдері суреттегідей). Сурет оқылмаса немесе математикаға қатысы жоқ болса, error өрісіне себебін жаз. problem өрісіне есептің толық шартын жаз."""
+
+NO_TEXT = "(мәтін жоқ — есеп суретте берілген)"
+
+BLOCK_IMAGE_NOTE = "Есептің суреті қоса берілді: шарт пен сызбаны содан қара.\n"
 
 RETRY_PROMPT = """Жауабың тексеруден өтпеді. Қателер:
 {errors}
@@ -480,9 +499,26 @@ def _api_error(exc):
     return GenerationError(message, f"{type(exc).__name__}: {exc}")
 
 
-def _run(*, teacher, card, kind, system, user_text, schema_cls, validate, soft_validate=None):
+def _user_content(user_text, image):
+    """Пайдаланушы хабарламасы: тек мәтін немесе мәтін + сурет (провайдердің өз пішімінде)."""
+    if not image:
+        return user_text
+    data = base64.b64encode(image).decode("ascii")
+    if provider() == "openai":
+        return [
+            {"type": "text", "text": user_text},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}", "detail": "high"}},
+        ]
+    return [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}},
+        {"type": "text", "text": user_text},
+    ]
+
+
+def _run(*, teacher, card, kind, system, user_text, schema_cls, validate, soft_validate=None, image=None):
     """ЖИ-ді шақырады, жауапты тексереді, жарамсыз болса бір рет қайта сұрайды.
 
+    image — есептің суреті (JPEG байттары) немесе None.
     validate — міндетті талаптар (екінші рет те орындалмаса — қате).
     soft_validate — жауапты сандық тексеру (checker): тек бірінші жауапта қайта сұрауға себеп болады;
     екінші жауапта сәйкессіздік қалса, карточка «⚠ сәйкес емес» белгісімен қабылданады.
@@ -494,7 +530,7 @@ def _run(*, teacher, card, kind, system, user_text, schema_cls, validate, soft_v
         client = _client()
         create = _create_openai if provider() == "openai" else _create_anthropic
         schema = anthropic.transform_schema(schema_cls)
-        messages = [{"role": "user", "content": user_text}]
+        messages = [{"role": "user", "content": _user_content(user_text, image)}]
         for attempt in (1, 2):
             try:
                 reply = create(client, system, messages, schema, schema_cls.__name__)
@@ -566,20 +602,26 @@ def check_daily_limit(user):
 # ---------------------------------------------------------------- Жария функциялар
 
 
-def generate_card(*, teacher, source_text, grade, language, n_questions, difficulty):
-    """Жаңа карточканың мазмұнын жасайды. Қайтарады: (CardOut, GenerationLog)."""
+def generate_card(*, teacher, source_text, grade, language, n_questions, difficulty, image=None):
+    """Жаңа карточканың мазмұнын жасайды. Қайтарады: (CardOut, GenerationLog).
+
+    image (JPEG байттары) берілсе, ЖИ есепті суреттен оқиды, ал нәтижеде problem өрісі болады.
+    """
     check_daily_limit(teacher)
     system = system_prompt(language=language, grade=grade, n=n_questions, difficulty=difficulty)
-    user_text = USER_PROMPT.format(source_text=source_text.strip(), n=n_questions)
+    user_text = USER_PROMPT.format(source_text=source_text.strip() or NO_TEXT, n=n_questions)
+    if image:
+        user_text += IMAGE_NOTE
     card, log = _run(
         teacher=teacher,
         card=None,
         kind=GenerationLog.Kind.CARD,
         system=system,
         user_text=user_text,
-        schema_cls=CardOut,
+        schema_cls=CardFromImageOut if image else CardOut,
         validate=lambda c: validate_card(c, n_questions),
         soft_validate=lambda c: [] if c.error else numeric_problems(card_content(c)),
+        image=image,
     )
     if card.error:
         log.ok = False
@@ -602,6 +644,9 @@ def regenerate_block(*, teacher, card: Card, block, instruction=""):
     n = len(card.questions) or 6
     system = system_prompt(language=card.language, grade=card.grade, n=n, difficulty=card.difficulty)
     extra = f"Мұғалімнің тілегі: {instruction.strip()}\n" if instruction.strip() else ""
+    image = images.read_bytes(card.image)
+    if image:
+        extra += BLOCK_IMAGE_NOTE
     user_text = BLOCK_PROMPT.format(
         block_name=BLOCK_NAMES[block],
         block_key=block,
@@ -631,6 +676,7 @@ def regenerate_block(*, teacher, card: Card, block, instruction=""):
         schema_cls=BLOCK_SCHEMAS[block],
         validate=validate,
         soft_validate=soft_validate,
+        image=image,
     )
     return result.model_dump()[block]
 

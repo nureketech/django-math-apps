@@ -4,6 +4,8 @@ from django import forms
 from django.contrib.auth import forms as auth_forms
 from django.contrib.auth import get_user_model, password_validation
 
+from . import images
+
 User = get_user_model()
 
 REQUIRED = {"required": "Бұл өрісті толтырыңыз."}
@@ -103,12 +105,35 @@ class PasswordResetForm(auth_forms.PasswordResetForm):
     )
 
 
+IMAGE_ERRORS = {
+    "invalid_image": "Файл сурет емес немесе бүлінген. Басқа сурет таңдаңыз.",
+    "invalid": "Файл жүктелмеді. Қайта таңдаңыз.",
+    "empty": "Файл бос. Басқа сурет таңдаңыз.",
+}
+
+
+def image_input():
+    return forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp,image/gif,image/bmp,image/*"})
+
+
+def clean_image_field(uploaded):
+    """Суретті тексеріп, кішірейтілген JPEG-ке айналдырады (ContentFile) немесе None."""
+    if not uploaded:
+        return None
+    try:
+        return images.prepare(uploaded)
+    except images.ImageError as exc:
+        raise forms.ValidationError(str(exc)) from exc
+
+
 class CardCreateForm(forms.Form):
-    """F2: есеп мәтіні немесе тақырып; сынып, тіл, тест саны, күрделілік, дереккөз."""
+    """F2: есеп мәтіні немесе тақырып және/немесе есептің суреті; сынып, тіл, тест саны, күрделілік, дереккөз."""
 
     source_text = forms.CharField(
         label="Есеп немесе тақырып",
         max_length=2000,
+        required=False,
+        help_text="Суретін жүктесеңіз, мәтін міндетті емес: қай есепті шешу керегін ғана жазсаңыз жеткілікті.",
         error_messages={**REQUIRED, "max_length": "Мәтін тым ұзын (ең көбі 2000 таңба)."},
         widget=forms.Textarea(
             attrs={
@@ -156,6 +181,33 @@ class CardCreateForm(forms.Form):
         help_text="Есепті оқулықтан алсаңыз, атауы мен бетін жазыңыз.",
         widget=text_input("Мысалы: Алгебра 8, Әбілқасымова А., 2024, 56-бет"),
     )
+    image = forms.ImageField(
+        label="Есептің суреті (міндетті емес)",
+        required=False,
+        error_messages=IMAGE_ERRORS,
+        widget=image_input(),
+    )
+
+    def clean_source_text(self):
+        return self.cleaned_data["source_text"].strip()
+
+    def clean_image(self):
+        return clean_image_field(self.cleaned_data.get("image"))
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get("source_text") and not cleaned.get("image") and "image" not in self.errors:
+            self.add_error("source_text", "Есепті жазыңыз немесе суретін жүктеңіз.")
+        return cleaned
+
+
+class CardImageForm(forms.Form):
+    """Карточканың суретін қосу немесе ауыстыру."""
+
+    image = forms.ImageField(label="Есептің суреті", error_messages={**REQUIRED, **IMAGE_ERRORS}, widget=image_input())
+
+    def clean_image(self):
+        return clean_image_field(self.cleaned_data.get("image"))
 
 
 class AssignmentForm(forms.Form):

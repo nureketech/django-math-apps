@@ -123,6 +123,13 @@ WHITENOISE_MANIFEST_STRICT = False
 if len(sys.argv) > 1 and sys.argv[1] == "test":
     STORAGES["staticfiles"] = {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}
 
+# Мұғалім жүктеген суреттер (есептің суреті). Хостингте /media/ папкасын веб-сервер береді
+# (PythonAnywhere: Web → Static files). SERVE_MEDIA=True болса, Django өзі береді.
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+SERVE_MEDIA = env_bool("SERVE_MEDIA", DEBUG)
+CARD_IMAGE_MAX_MB = 10
+
 # Tailwind CSS 4 (django-tailwind-cli, Node.js-сіз)
 TAILWIND_CLI_VERSION = "4.3.5"
 TAILWIND_CLI_SRC_CSS = "assets/css/source.css"
