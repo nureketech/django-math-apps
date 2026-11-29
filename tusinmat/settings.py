@@ -89,6 +89,12 @@ DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # Бір сынып бірден жауап бергенде «database is locked» болмауы үшін: WAL, күту уақыты, IMMEDIATE
+        "OPTIONS": {
+            "timeout": 20,
+            "transaction_mode": "IMMEDIATE",
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+        },
     }
 }
 
@@ -156,6 +162,21 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = SITE_URL.startswith("https")
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = "DENY"
+
+# Сайт nginx артында тұрса (deploy/nginx.conf): HTTPS пен оқушының IP-і прокси тақырыптарынан алынады.
+# Тек прокси өзі осы тақырыптарды қоятын болса ғана True қойыңыз — әйтпесе оларды кез келген адам жасай алады.
+BEHIND_PROXY = env_bool("BEHIND_PROXY", False)
+if BEHIND_PROXY:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# Қателер журналға (gunicorn → systemd journal) шығады: journalctl -u tusinmat
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {"django": {"handlers": ["console"], "level": "WARNING", "propagate": False}},
+}
 
 # ЖИ — кілттер тек серверде. AI_PROVIDER: anthropic (Claude) немесе openai (ChatGPT)
 AI_PROVIDER = (os.environ.get("AI_PROVIDER", "") or "anthropic").strip().lower()

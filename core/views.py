@@ -697,10 +697,12 @@ SESSION_KEY = "attempts"
 
 
 def client_ip(request):
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    return request.META.get("HTTP_X_REAL_IP") or (forwarded.split(",")[0].strip() if forwarded else "") or (
-        request.META.get("REMOTE_ADDR", "")
-    )
+    """Оқушының IP-і. Прокси тақырыптарына тек BEHIND_PROXY=True болса сенеміз (nginx оларды өзі қояды)."""
+    if settings.BEHIND_PROXY:
+        real_ip = request.META.get("HTTP_X_REAL_IP", "").strip()
+        if real_ip:
+            return real_ip
+    return request.META.get("REMOTE_ADDR", "")
 
 
 def rate_limited(request, scope, limit, window=60):

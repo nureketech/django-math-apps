@@ -262,3 +262,18 @@ class ResultsTests(TestCase):
         self.assertEqual(self.client.get(reverse("card_share", args=[self.card.pk])).status_code, 404)
         self.assignment.refresh_from_db()
         self.assertTrue(self.assignment.is_open)
+
+
+class ClientIpTests(TestCase):
+    """Прокси тақырыптарына тек BEHIND_PROXY=True болса сенеміз (әйтпесе шектеуді айналып өтуге болады)."""
+
+    def test_proxy_headers_only_behind_proxy(self):
+        from django.test import RequestFactory, override_settings
+
+        from .views import client_ip
+
+        request = RequestFactory().get("/", HTTP_X_REAL_IP="203.0.113.7", REMOTE_ADDR="127.0.0.1")
+        with override_settings(BEHIND_PROXY=False):
+            self.assertEqual(client_ip(request), "127.0.0.1")
+        with override_settings(BEHIND_PROXY=True):
+            self.assertEqual(client_ip(request), "203.0.113.7")

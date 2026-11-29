@@ -1,0 +1,3 @@
+# Сервердегі скрипттер мен конфигтер Linux жол соңымен (LF) сақталсын
+*.sh text eol=lf
+deploy/* text eol=lf

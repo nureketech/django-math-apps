@@ -1,0 +1,30 @@
+# ТүсінМат: gunicorn арқылы Django (systemd қызметі)
+# Орнату:  sed "s/__USER__/$USER/" deploy/tusinmat.service | sudo tee /etc/systemd/system/tusinmat.service
+#          sudo systemctl daemon-reload && sudo systemctl enable --now tusinmat
+# Журнал:  journalctl -u tusinmat -f
+#
+# /srv/tusinmat — жоба папкасы, __USER__ — оны иеленетін пайдаланушы (README-дегі sed командасы өзі қояды).
+
+[Unit]
+Description=TusinMat (Django + gunicorn)
+After=network.target
+
+[Service]
+User=__USER__
+Group=www-data
+WorkingDirectory=/srv/tusinmat
+# .env файлын Django өзі оқиды (python-dotenv), бөлек EnvironmentFile керек емес
+RuntimeDirectory=tusinmat
+# gthread: ЖИ жауабын (30–60 с) күтіп тұрған сұраныс оқушылардың сұраныстарын бөгемейді.
+# --timeout 180: ЖИ қайта сұраумен 2 минутқа дейін созылуы мүмкін.
+ExecStart=/srv/tusinmat/.venv/bin/gunicorn tusinmat.wsgi:application \
+    --bind unix:/run/tusinmat/gunicorn.sock \
+    --umask 007 \
+    --worker-class gthread --workers 2 --threads 8 \
+    --timeout 180 --graceful-timeout 30 \
+    --access-logfile - --error-logfile -
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -2,7 +2,7 @@
 
 Математика мұғалімдеріне арналған веб-платформа. Мұғалім есепті немесе тақырыпты жазады, ал жасанды интеллект «Түсін – Көр – Тексер» әдісімен оқу карточкасын жасайды: қадамдық шешім, өмірлік мысал, график және деңгейлік тест. Мұғалім карточканы тексеріп бекітеді де, оқушыларға QR-код арқылы береді.
 
-> Бұл README жоба аяқталғанда толықтырылады (PythonAnywhere-ге шығару нұсқаулығы 6-кезеңде қосылады).
+> Серверге (өз поддоменіңізге) GitHub арқылы шығару нұсқаулығы: [Серверге шығару](#серверге-шығару-github-арқылы).
 
 ## Компьютерде іске қосу (Windows)
 
@@ -104,6 +104,126 @@
 - Биіктік, диагональ, апофема, радиус сияқты кесінділер ерекше түспен, ал қималар сары түспен көрсетіледі.
 - Мұғалім «Көр» блогын түзеткенде фигураның түрін, өлшемдерін және қосымша кесінділерін өзгерте алады.
 - Three.js кітапханасы `core/static/vendor/three/` ішінде сақталған (тек керек бөліктері, 137 КБ gzip), сондықтан интернетсіз де жұмыс істейді.
+
+## Серверге шығару (GitHub арқылы)
+
+Сервер: Ubuntu 22.04 немесе 24.04 (Python 3.10+), nginx және HTTPS (Let's Encrypt). Сайт поддоменде ашылады, мысалы `tusin.example.kz`. Төменде `tusin.example.kz` орнына өз поддоменіңізді жазыңыз. Дайын файлдар `deploy/` папкасында:
+
+| Файл | Не үшін |
+| --- | --- |
+| `deploy/env.production.example` | сервердегі `.env` үлгісі |
+| `deploy/tusinmat.service` | systemd қызметі (gunicorn) |
+| `deploy/nginx.conf` | nginx: поддомен, `/static/`, `/media/`, прокси |
+| `deploy/update.sh` | жаңарту: `git pull`, миграция, статикалық файлдар, қайта іске қосу |
+
+### 0. Поддомен
+
+DNS-те поддоменге `A` жазбасын қосыңыз: `tusin` → сервердің IP мекенжайы.
+
+### 1. Кодты GitHub-қа жүктеу (компьютерде, бір рет)
+
+GitHub-та бос **жабық (Private)** репозиторий ашыңыз (README-сіз), содан кейін:
+
+```powershell
+git remote add origin https://github.com/<аккаунт>/tusinmat.git
+git push -u origin main
+```
+
+`.env` (API кілттері), `db.sqlite3` және `media/` GitHub-қа жүктелмейді (`.gitignore`).
+
+### 2. Серверді дайындау (бір рет)
+
+```bash
+sudo apt update
+sudo apt install -y git python3-venv python3-pip nginx certbot python3-certbot-nginx sqlite3
+sudo mkdir -p /srv/tusinmat
+sudo chown $USER:www-data /srv/tusinmat
+```
+
+Жабық репозиторийді серверге жүктеу үшін «deploy key» қосыңыз (тек оқуға рұқсат):
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/tusinmat_deploy -N "" -C "tusinmat-server"
+cat ~/.ssh/tusinmat_deploy.pub
+printf 'Host github.com\n  IdentityFile ~/.ssh/tusinmat_deploy\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+```
+
+Шыққан жолды GitHub-та көшіріп қойыңыз: репозиторий → **Settings → Deploy keys → Add deploy key** («Allow write access» белгісін қоймаңыз). Содан кейін:
+
+```bash
+git clone git@github.com:<аккаунт>/tusinmat.git /srv/tusinmat
+cd /srv/tusinmat
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+### 3. Баптаулар (`.env`)
+
+```bash
+cp deploy/env.production.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"   # DJANGO_SECRET_KEY үшін
+nano .env
+chmod 600 .env
+```
+
+`.env` ішінде мыналарды толтырыңыз: `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS`, `SITE_URL` (`https://` арқылы) және `OPENAI_API_KEY`. Кілтті ешкімге жібермеңіз және GitHub-қа жүктемеңіз.
+
+### 4. Дерекқор, статикалық файлдар, әкімші
+
+```bash
+mkdir -p media
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py collectstatic --noinput
+.venv/bin/python manage.py createsuperuser
+```
+
+### 5. gunicorn (systemd) және nginx
+
+```bash
+sed "s/__USER__/$USER/" deploy/tusinmat.service | sudo tee /etc/systemd/system/tusinmat.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now tusinmat
+systemctl status tusinmat --no-pager
+
+DOMAIN=tusin.example.kz
+sed "s/tusin.example.kz/$DOMAIN/g" deploy/nginx.conf | sudo tee /etc/nginx/sites-available/tusinmat
+sudo ln -s /etc/nginx/sites-available/tusinmat /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### 6. HTTPS
+
+```bash
+sudo certbot --nginx -d $DOMAIN
+```
+
+Certbot сұрағанда HTTP-ден HTTPS-ке бағыттауды (redirect) таңдаңыз. Сайт `https://tusin.example.kz` мекенжайында ашылады, ал QR-кодтар да осы мекенжаймен жасалады.
+
+### Жаңарту
+
+Компьютерде өзгерісті `git push` арқылы жүктеген соң, серверде:
+
+```bash
+cd /srv/tusinmat && bash deploy/update.sh
+```
+
+### Ақаулар және сақтық көшірме
+
+- Қателер журналы: `journalctl -u tusinmat -n 100 --no-pager`, nginx үшін `sudo tail /var/log/nginx/error.log`.
+- 502 Bad Gateway шықса, `tusinmat` қызметі іске қосылмаған: журналды қараңыз (көбіне `.env` толтырылмаған болады).
+- Сақтық көшірме (дерекқор мен суреттер), мысалы күн сайын cron арқылы:
+
+  ```bash
+  mkdir -p ~/backup
+  sqlite3 /srv/tusinmat/db.sqlite3 ".backup '$HOME/backup/tusinmat-$(date +%F).sqlite3'"
+  tar -czf ~/backup/media-$(date +%F).tar.gz -C /srv/tusinmat media
+  ```
+
+- Компьютердегі карточкаларды серверге көшіру керек болса: `sudo systemctl stop tusinmat`, содан кейін `db.sqlite3` пен `media/` папкасын `scp` арқылы `/srv/tusinmat/`-ке көшіріп, `bash deploy/update.sh` іске қосыңыз.
+
+### ЖИ шығыны туралы
+
+Тіркелу ашық. Сайтқа тіркелген әр мұғалім сіздің ЖИ кілтіңізбен күніне `DAILY_GENERATION_LIMIT` (әдепкі 30) карточка жасай алады, ал оның ақысы сіздің балансыңыздан төленеді. Шығынды OpenAI кабинетінде (Usage) бақылап, онда ай сайынғы шекті (budget limit) қойыңыз.
 
 ## Тесттер
 
