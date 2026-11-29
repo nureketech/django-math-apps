@@ -62,11 +62,30 @@ def home(request):
     return render(request, "core/home.html", {"demo_cards": DEMO_CARDS})
 
 
+# Шақыру кодын тереңдетіп іздеуден (brute force) қорғаныс: бір IP-ден 15 минутта 10 қате әрекет
+REGISTER_MAX_FAILS = 10
+REGISTER_LOCK_SECONDS = 15 * 60
+
+
 def register(request):
     if request.user.is_authenticated:
         return redirect("dashboard")
     form = RegisterForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST":
+        fail_key = f"register-fail:{client_ip(request)}"
+        valid = form.is_valid()
+        if settings.REGISTRATION_CODES and (cache.get(fail_key) or 0) >= REGISTER_MAX_FAILS:
+            form.add_error(None, "Шақыру коды тым көп рет қате терілді. 15 минуттан кейін қайта көріңіз.")
+            valid = False
+        elif "invite_code" in form.errors and request.POST.get("invite_code", "").strip():
+            if not cache.add(fail_key, 1, REGISTER_LOCK_SECONDS):
+                try:
+                    cache.incr(fail_key)
+                except ValueError:
+                    cache.set(fail_key, 1, REGISTER_LOCK_SECONDS)
+    else:
+        valid = False
+    if valid:
         data = form.cleaned_data
         with transaction.atomic():
             user = User.objects.create_user(username=data["email"], email=data["email"], password=data["password1"])

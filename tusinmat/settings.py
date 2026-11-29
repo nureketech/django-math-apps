@@ -191,11 +191,16 @@ ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "") or "claude-sonnet-5-5"
 ANTHROPIC_EFFORT = os.environ.get("ANTHROPIC_EFFORT", "") or "low"
 DAILY_GENERATION_LIMIT = int(os.environ.get("DAILY_GENERATION_LIMIT", "30") or 30)
 
+# Тіркелуге шақыру коды: бос болса, тіркелу ашық. Бірнеше код — үтірмен (мысалы, әр мектепке бөлек).
+# Кодты білетін мұғалім ғана тіркеліп, ЖИ кілтін қолдана алады. Бас/кіші әріп пен бос орын ескерілмейді.
+REGISTRATION_CODES = env_list("REGISTRATION_CODE")
+
 # Тесттерде нақты ЖИ ешқашан шақырылмайды (ақша жұмсалмайды): кілттер бос, провайдер әдепкі
 if len(sys.argv) > 1 and sys.argv[1] == "test":
     AI_PROVIDER = "anthropic"
     OPENAI_API_KEY = ""
     ANTHROPIC_API_KEY = ""
+    REGISTRATION_CODES = []  # серверде шақыру коды қойылса да, тесттер әрқашан бірдей жүрсін
 
 # Оқушы беті үшін rate limit. LocMemCache әр процесте бөлек санайды — шамамен шектеуге жеткілікті.
 CACHES = {

@@ -1,6 +1,9 @@
 """Формалар. Django-ның қазақша аудармасы толық емес, сондықтан қате мәтіндері осында жазылған."""
 
+import hmac
+
 from django import forms
+from django.conf import settings
 from django.contrib.auth import forms as auth_forms
 from django.contrib.auth import get_user_model, password_validation
 
@@ -14,6 +17,11 @@ EMAIL_ERRORS = {**REQUIRED, "invalid": "Email дұрыс емес. Мысалы:
 
 def text_input(placeholder="", **attrs):
     return forms.TextInput(attrs={"class": "input", "placeholder": placeholder, **attrs})
+
+
+def normalize_invite_code(code):
+    """«mektep 97» → «MEKTEP97»: бас/кіші әріп пен бос орын ескерілмейді."""
+    return "".join(str(code).split()).upper()
 
 
 class RegisterForm(forms.Form):
@@ -53,6 +61,25 @@ class RegisterForm(forms.Form):
         error_messages=REQUIRED,
         widget=forms.PasswordInput(attrs={"class": "input", "autocomplete": "new-password"}),
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Шақыру коды .env-те REGISTRATION_CODE берілсе ғана сұралады
+        if settings.REGISTRATION_CODES:
+            self.fields["invite_code"] = forms.CharField(
+                label="Шақыру коды",
+                max_length=64,
+                error_messages=REQUIRED,
+                help_text="Кодты ТүсінМат әкімшісінен немесе мектеп әкімшілігінен сұраңыз.",
+                widget=text_input("Мысалы: MEKTEP97", autocomplete="off", autocapitalize="characters", spellcheck="false"),
+            )
+
+    def clean_invite_code(self):
+        code = normalize_invite_code(self.cleaned_data["invite_code"])
+        # compare_digest — уақыт бойынша кодты табу мүмкін болмауы үшін
+        if not any(hmac.compare_digest(code, normalize_invite_code(valid)) for valid in settings.REGISTRATION_CODES):
+            raise forms.ValidationError("Шақыру коды қате. Кодты әкімшіден қайта сұраңыз.")
+        return code
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()

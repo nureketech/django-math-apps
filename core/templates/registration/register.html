@@ -6,6 +6,12 @@
 {% block auth_body %}
 <form method="post" class="space-y-5" novalidate>
   {% csrf_token %}
+  {% for error in form.non_field_errors %}<p class="flex items-start gap-2 rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700 ring-1 ring-rose-200" role="alert">{% icon "exclamation-triangle" "size-5" %}{{ error }}</p>{% endfor %}
+  {% if form.invite_code %}
+  <div class="rounded-2xl bg-indigo-50/60 p-4 ring-1 ring-indigo-100">
+    {% include "core/partials/field.html" with field=form.invite_code %}
+  </div>
+  {% endif %}
   {% include "core/partials/field.html" with field=form.full_name %}
   <div class="grid gap-5 sm:grid-cols-2">
     {% include "core/partials/field.html" with field=form.school %}
