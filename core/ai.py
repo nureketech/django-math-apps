@@ -144,6 +144,117 @@ class BarChartData(BaseModel):
     unit: str = Field(description="Мәндердің өлшем бірлігі, мысалы «₸» немесе «%»")
 
 
+SolidShape = Literal[
+    "cube", "cuboid", "prism", "pyramid", "truncated_pyramid", "cylinder", "cone", "truncated_cone", "sphere"
+]
+
+
+class SolidPoint(BaseModel):
+    name: str = Field(description="Жаңа нүктенің аты, мысалы M, K немесе H")
+    a: str = Field(description="Кесіндінің бірінші ұшы (бар нүктенің аты)")
+    b: str = Field(description="Кесіндінің екінші ұшы")
+    t: float = Field(ge=0, le=1, description="a-дан b-ға қарайғы үлес: 0.5 — кесіндінің ортасы")
+
+
+class SolidSegment(BaseModel):
+    a: str = Field(description="Бірінші ұшының аты")
+    b: str = Field(description="Екінші ұшының аты")
+    label: str = Field(description="Жазуы, мысалы «h = 8 см» немесе «4 см»; керек болмаса бос жол")
+
+
+class SolidSection(BaseModel):
+    points: list[str] = Field(min_length=3, max_length=8, description="Қима көпбұрышының төбелері ретімен")
+    label: str = Field(description="Қиманың атауы; керек болмаса бос жол")
+
+
+class Solid3DData(BaseModel):
+    shape: SolidShape = Field(
+        description="cube — куб, cuboid — тікбұрышты параллелепипед, prism — тік дұрыс призма, pyramid — пирамида, "
+        "truncated_pyramid — қиық пирамида, cylinder — цилиндр, cone — конус, truncated_cone — қиық конус, sphere — шар"
+    )
+    base_sides: int = Field(ge=3, le=8, description="Призма мен пирамида табанының қабырға саны; басқа фигураларда 4")
+    a: float = Field(ge=0, description="Табан қабырғасы (куб қыры, параллелепипед ұзындығы AB); дөңгелек фигураларда 0")
+    b: float = Field(
+        ge=0, description="Табанның екінші қабырғасы BC (параллелепипед ені, тікбұрышты табан); квадрат болса a-ға тең, керек емес болса 0"
+    )
+    height: float = Field(ge=0, description="Биіктігі (кубта a-ға тең, шарда 0)")
+    radius: float = Field(ge=0, description="Табан радиусы (цилиндр, конус, қиық конустың үлкен табаны) немесе шар радиусы; көпжақтарда 0")
+    top: float = Field(
+        ge=0, description="Жоғарғы табан: қиық пирамидада — оның қабырғасы, қиық конуста — радиусы; басқа фигураларда 0"
+    )
+    points: list[SolidPoint] = Field(max_length=6)
+    segments: list[SolidSegment] = Field(max_length=10)
+    sections: list[SolidSection] = Field(max_length=2)
+
+
+SOLID_LETTERS = "ABCDEFGH"
+POLYHEDRA = ("cube", "cuboid", "prism", "pyramid", "truncated_pyramid")
+
+
+def solid_names(data):
+    """3D модель төбелерінің аттары (static/core/app.js-тегі solid3d-мен бірдей ереже)."""
+    shape = data.shape
+    if shape in POLYHEDRA:
+        n = 4 if shape in ("cube", "cuboid") else data.base_sides
+        base = list(SOLID_LETTERS[:n])
+        if shape == "pyramid":
+            return base + ["S", "O"]
+        return base + [f"{x}1" for x in base] + ["O", "O1"]
+    if shape in ("cylinder", "truncated_cone"):
+        return ["O", "O1", "A", "B", "A1", "B1"]
+    if shape == "cone":
+        return ["O", "S", "A", "B"]
+    return ["O", "A", "B", "N"]  # шар
+
+
+SOLID_REQUIRED = {
+    "cube": ("a",),
+    "cuboid": ("a", "b", "height"),
+    "prism": ("a", "height"),
+    "pyramid": ("a", "height"),
+    "truncated_pyramid": ("a", "top", "height"),
+    "cylinder": ("radius", "height"),
+    "cone": ("radius", "height"),
+    "truncated_cone": ("radius", "top", "height"),
+    "sphere": ("radius",),
+}
+
+
+def solid_problems(data):
+    """solid_3d деректерінің мағыналық тексеруі. Қайтарады: қателер тізімі."""
+    problems = []
+    missing = [f for f in SOLID_REQUIRED[data.shape] if getattr(data, f) <= 0]
+    if missing:
+        problems.append(f"solid_3d ({data.shape}): {', '.join(missing)} оң сан болуы керек.")
+        return problems
+    if data.shape == "truncated_pyramid" and data.top >= data.a:
+        problems.append("solid_3d: қиық пирамиданың top мәні a-дан кіші болуы керек.")
+    if data.shape == "truncated_cone" and data.top >= data.radius:
+        problems.append("solid_3d: қиық конустың top мәні radius-тан кіші болуы керек.")
+    sizes = [getattr(data, f) for f in SOLID_REQUIRED[data.shape]] + ([data.b] if data.b > 0 else [])
+    if max(sizes) / min(sizes) > 50:
+        problems.append("solid_3d: өлшемдердің арақатынасы тым үлкен (50 еседен аспасын).")
+    names = set(solid_names(data))
+    for p in data.points:
+        if p.name in names:
+            problems.append(
+                f"solid_3d: points ішіндегі {p.name} — бар нүкте, оны қайта анықтама. "
+                "points ішіне тек жаңа нүкте жаз (M, K, H, …), төбелер өзі қойылады."
+            )
+            continue
+        if p.a not in names or p.b not in names:
+            problems.append(f"solid_3d: {p.name} нүктесі белгісіз нүктеге сүйенеді ({p.a}, {p.b}). Бар аттар: {', '.join(sorted(names))}.")
+        names.add(p.name)
+    for s in data.segments:
+        if s.a not in names or s.b not in names or s.a == s.b:
+            problems.append(f"solid_3d: {s.a}{s.b} кесіндісінің ұшы белгісіз. Бар аттар: {', '.join(sorted(names))}.")
+    for sec in data.sections:
+        unknown = [p for p in sec.points if p not in names]
+        if unknown:
+            problems.append(f"solid_3d: қимада белгісіз нүкте бар ({', '.join(unknown)}).")
+    return problems
+
+
 class FunctionGraphVisual(BaseModel):
     type: Literal["function_graph"]
     caption: str
@@ -168,12 +279,18 @@ class BarChartVisual(BaseModel):
     data: BarChartData
 
 
+class Solid3DVisual(BaseModel):
+    type: Literal["solid_3d"]
+    caption: str
+    data: Solid3DData
+
+
 class NoVisual(BaseModel):
     type: Literal["none"]
     caption: str
 
 
-Visual = Union[FunctionGraphVisual, GeometryVisual, NumberLineVisual, BarChartVisual, NoVisual]
+Visual = Union[FunctionGraphVisual, GeometryVisual, NumberLineVisual, BarChartVisual, Solid3DVisual, NoVisual]
 
 
 class See(BaseModel):
@@ -243,8 +360,8 @@ SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжіриб
 8. Күрделілік: {difficulty}. Сынып бағдарламасынан аспа.
 9. check.expression — тек сандар, + - * / ** жақшалар және sqrt() бар өрнек; айнымалы, теңдік белгісі, өлшем бірлігі болмасын. check.expected — сол өрнектің мәні. Тест сұрағындағы check дұрыс нұсқадағы санды тексереді. Жауапты міндетті түрде қайта есептеп шық.
 10. Әр сұрақта дұрыс нұсқа біреу ғана болсын, оның орны сұрақтан сұраққа өзгеріп отырсын. level мәні латын әрпімен: "A", "B" немесе "C"; сұрақтар A-дан C-ға қарай реттелсін, үш деңгей де болсын. Тест сұрақтары негізгі есепті қайталамасын: басқа сандар мен жағдайлар қолдан. Нұсқаларға тек жауаптың өзін жаз (сан мен өлшем бірлігі, мысалы «1600 ₸»): есептеу, формула немесе «=» белгісін жазба; төрт нұсқаның мәні әртүрлі болсын.
-11. Визуал түрін мазмұнға қарай таңда: функция, тәуелділік, тариф, қозғалыс (мысалы, y = kx + b, квадраттық функция) → function_graph — есепте сызықтық немесе басқа функция болса, міндетті түрде осы, functions ішінде сол функция, points ішінде есептің жауабы болатын нүкте; фигуралар, Пифагор теоремасы, аудан, периметр, бұрыштар → geometry; теңсіздік, сан аралығы, модуль → number_line; пайыз, үлес, бірнеше шаманы салыстыру, статистика → bar_chart.
-12. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. Визуал қажет болмаса, type = "none".
+11. Визуал түрін мазмұнға қарай таңда: функция, тәуелділік, тариф, қозғалыс (мысалы, y = kx + b, квадраттық функция) → function_graph — есепте сызықтық немесе басқа функция болса, міндетті түрде осы, functions ішінде сол функция, points ішінде есептің жауабы болатын нүкте; жазық фигуралар (үшбұрыш, төртбұрыш, шеңбер), Пифагор теоремасы, аудан, периметр, бұрыштар → geometry; кеңістік фигуралары (куб, параллелепипед, призма, пирамида, цилиндр, конус, шар) — олардың көлемі, бет ауданы, диагоналі, қимасы, жазбасы → міндетті түрде solid_3d; теңсіздік, сан аралығы, модуль → number_line; пайыз, үлес, бірнеше шаманы салыстыру, статистика → bar_chart.
+12. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. solid_3d — айналдырып көруге болатын 3D модель: shape — фигура түрі, a, b, height, radius, top — есептегі нақты өлшемдер (керегі жоқтары 0); призма мен пирамида табаны — дұрыс көпбұрыш (base_sides қабырға), тек төртбұрышты табанда b арқылы тіктөртбұрыш болады. Төбелердің аттары өзі қойылады: табаны A, B, C, D…, жоғарғы табаны A1, B1, C1…, пирамида төбесі S, табан центрі O, жоғарғы табан центрі O1; цилиндр мен қиық конуста A, B — төменгі табандағы диаметрдің ұштары, A1, B1 — олардың үстіндегі жоғарғы табан нүктелері; конуста S — төбесі, A, B — табан диаметрінің ұштары; шарда O — центр, A, B — диаметр ұштары, N — ең жоғарғы нүкте. segments ішіне есепке керек кесінділерді жаз (биіктік SO, диагональ AC1, радиус OA, апофема, жасаушы SA) және қырларға өлшем жазуын қой (мысалы a="A", b="B", label="4 см"); points — тек ЖАҢА нүктелер, аты төбелерден басқа (M, K, H…): кесінді бойындағы нүкте, мысалы BC ортасы M: a="B", b="C", t=0.5; төбелерді (A, B, S, O…) points-қа қайта жазба; керек болмаса points бос. sections — қима көпбұрышы (мысалы A, C, C1, A1); бет қима емес. Тек осы аттарды қолдан. Визуал қажет болмаса, type = "none".
 13. title — карточканың қысқа атауы (тақырып пен өмірлік жағдай), topic — оқу бағдарламасындағы тақырып атауы, section — algebra немесе geometry, grade = {grade}."""
 
 USER_PROMPT = """Есеп немесе тақырып:
@@ -254,7 +371,7 @@ USER_PROMPT = """Есеп немесе тақырып:
 
 IMAGE_NOTE = """
 
-Есептің суреті қоса берілді. Шартты, сандарды, белгілеулерді және сызбаны суреттен мұқият оқы. Суретте бірнеше есеп болса, мұғалімнің мәтінінде көрсетілгенін, ол жоқ болса — бірінші есепті шеш. Сызба болса, «Көр» блогында оны geometry визуалымен қайта сал (нүкте аттары мен өлшемдері суреттегідей). Сурет оқылмаса немесе математикаға қатысы жоқ болса, error өрісіне себебін жаз. problem өрісіне есептің толық шартын жаз."""
+Есептің суреті қоса берілді. Шартты, сандарды, белгілеулерді және сызбаны суреттен мұқият оқы. Суретте бірнеше есеп болса, мұғалімнің мәтінінде көрсетілгенін, ол жоқ болса — бірінші есепті шеш. Сызба болса, «Көр» блогында оны қайта сал: жазық фигура — geometry, кеңістік фигурасы — solid_3d (өлшемдері суреттегідей). Сурет оқылмаса немесе математикаға қатысы жоқ болса, error өрісіне себебін жаз. problem өрісіне есептің толық шартын жаз."""
 
 NO_TEXT = "(мәтін жоқ — есеп суретте берілген)"
 
@@ -325,6 +442,8 @@ def _check_see(see):
         data = visual.data
         if data.x_range[0] >= data.x_range[1] or data.y_range[0] >= data.y_range[1]:
             problems.append("function_graph: x_range және y_range өсу ретімен жазылуы керек.")
+    if visual.type == "solid_3d":
+        problems += solid_problems(visual.data)
     return problems
 
 

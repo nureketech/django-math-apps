@@ -11,6 +11,7 @@
 {% if show_card %}
 <script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
 <script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
+{% if c.see.visual.type == "solid_3d" %}<script defer src="{% static 'vendor/three/three.min.js' %}"></script>{% endif %}
 {% endif %}
 {% endblock %}
 {% block student_header_extra %}<span class="ml-auto max-w-[45%] truncate text-sm text-slate-500">{{ attempt.student_name }}</span>{% endblock %}

@@ -10,6 +10,8 @@
 <script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
 <script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
 <script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
+{# 3D модель: блокты қайта жасағанда да керек болуы мүмкін, сондықтан әрқашан #}
+<script defer src="{% static 'vendor/three/three.min.js' %}"></script>
 {% endblock %}
 {% block content %}
 <div x-data="projector" class="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">

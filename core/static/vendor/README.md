@@ -10,6 +10,7 @@
 | `jsxgraph/` | jsxgraph | 1.14.3 | MIT / LGPL |
 | `chartjs/` | chart.js | 4.6.2 | MIT |
 | `confetti/` | canvas-confetti | 1.9.4 | ISC |
+| `three/` | three (3D модельге керек бөліктері ғана, esbuild арқылы жиналған — `three/README.txt`) | 0.187.0 | MIT |
 | `inter/` | @fontsource-variable/inter (latin, latin-ext, cyrillic, cyrillic-ext) | 5.3.0 | SIL OFL 1.1 |
 
 Heroicons 2.2.0 (MIT) белгішелері `core/templates/core/icons/` ішінде SVG түрінде сақталған.

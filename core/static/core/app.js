@@ -331,7 +331,9 @@
       },
       number_line: { range: [-5, 5], points: [], intervals: [] },
       bar_chart: { labels: ["А", "Б"], values: [1, 2], unit: "" },
+      solid_3d: { shape: "cube", base_sides: 4, a: 4, b: 4, height: 4, radius: 0, top: 0, points: [], segments: [], sections: [] },
     };
+    var SOLID_EXTRAS = ["points", "segments", "sections"];
     var EMPTY_CHECK = function () { return { expression: "", expected: "" }; };
 
     Alpine.data("blockEditor", function () {
@@ -366,8 +368,16 @@
         },
         syncVisualText: function () {
           if (this.kind !== "see" || !this.data.visual.data) return;
-          this.fnText = (this.data.visual.data.functions || []).join("\n");
-          this.visualText = JSON.stringify(this.data.visual.data, null, 2);
+          var vd = this.data.visual.data;
+          this.fnText = (vd.functions || []).join("\n");
+          if (this.data.visual.type === "solid_3d") {
+            // 3D модель: өлшемдер — өрістерде, қосымша нүкте/кесінді/қима — JSON-да
+            var extras = {};
+            SOLID_EXTRAS.forEach(function (k) { extras[k] = vd[k] || []; });
+            this.visualText = JSON.stringify(extras, null, 2);
+          } else {
+            this.visualText = JSON.stringify(vd, null, 2);
+          }
         },
         changeVisualType: function () {
           var t = this.data.visual.type;
@@ -383,6 +393,11 @@
               d.visual.data.functions = this.fnText.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
             } else if (t === "geometry" || t === "number_line") {
               try { d.visual.data = JSON.parse(this.visualText); } catch (e) { d.visual.data = "__invalid__"; }
+            } else if (t === "solid_3d") {
+              try {
+                var extras = JSON.parse(this.visualText || "{}");
+                SOLID_EXTRAS.forEach(function (k) { d.visual.data[k] = Array.isArray(extras[k]) ? extras[k] : []; });
+              } catch (e) { d.visual.data = "__invalid__"; }
             }
           }
           return JSON.stringify(d);
@@ -840,6 +855,584 @@
             },
             plugins: [valueLabels],
           });
+        },
+      };
+    });
+  });
+
+  /* ---------------------------------------------------------- 3D модель: кеңістік фигуралары (Three.js)
+     Фигура дөңес болғандықтан, бетіндегі нүкте тек оны қамтитын бет камераға қараса ғана көрінеді.
+     Осы ереже бойынша әр қыр мен кесінді көрінетін (тұтас) және көрінбейтін (пунктир) бөліктерге бөлінеді —
+     оқулықтағы сызба сияқты. Төбе аттары ai.solid_names()-пен бірдей. */
+  var SOLID_LETTERS = "ABCDEFGH";
+  var SOLID_STYLE = {
+    edge: { color: 0x1e1b4b, hidden: 0x64748b, r: 0.0065 },
+    accent: { color: 0xea580c, hidden: 0xf97316, r: 0.0085 },
+    section: { color: 0xb45309, hidden: 0xd97706, r: 0.007 },
+  };
+
+  function whenThree(cb) {
+    if (window.THREE) cb();
+    else window.addEventListener("load", function () { if (window.THREE) cb(); });
+  }
+
+  /* Фигураның геометриясы: нүктелер, беттер (көрінуді тексеруге), қырлар, сызықтар, белгілер */
+  function buildSolid(d) {
+    var T = window.THREE;
+    var V = function (x, y, z) { return new T.Vector3(x, y, z); };
+    var shape = d.shape;
+    var P = {};
+    var surfaces = [];
+    var edges = [];
+    var mesh = null;
+    var named = [];
+    var flat = false;
+    var h = d.height, r = d.radius;
+    var eps = 1e-5 * Math.max(d.a || 0, d.b || 0, h || 0, r || 0, d.top || 0, 1e-9);
+
+    function planar(verts) {
+      var n = new T.Vector3().subVectors(verts[1], verts[0]).cross(new T.Vector3().subVectors(verts[2], verts[0])).normalize();
+      return { n: n, d: n.dot(verts[0]), verts: verts };
+    }
+
+    if (["cube", "cuboid", "prism", "pyramid", "truncated_pyramid"].indexOf(shape) >= 0) {
+      flat = true;
+      var n = shape === "cube" || shape === "cuboid" ? 4 : d.base_sides;
+      var a = d.a;
+      var b = shape === "cube" ? a : (d.b > 0 ? d.b : a);
+      if (shape === "cube") h = a;
+      var base = [];
+      if (n === 4 && Math.abs(b - a) > 1e-9) {
+        base = [V(-a / 2, 0, b / 2), V(a / 2, 0, b / 2), V(a / 2, 0, -b / 2), V(-a / 2, 0, -b / 2)];
+      } else {
+        var R = a / (2 * Math.sin(Math.PI / n));
+        var t0 = Math.PI / 2 + Math.PI / n;
+        for (var k = 0; k < n; k++) {
+          var ang = t0 - (k * 2 * Math.PI) / n;
+          base.push(V(R * Math.cos(ang), 0, R * Math.sin(ang)));
+        }
+      }
+      var letters = SOLID_LETTERS.slice(0, n).split("");
+      letters.forEach(function (L, i) { P[L] = base[i]; named.push(L); });
+      P.O = V(0, 0, 0);
+      var faces = [base.slice().reverse()];
+      if (shape === "pyramid") {
+        P.S = V(0, h, 0);
+        named.push("S");
+        base.forEach(function (p, i) {
+          var q = base[(i + 1) % n];
+          faces.push([p, q, P.S]);
+          edges.push([letters[i], letters[(i + 1) % n]], [letters[i], "S"]);
+        });
+      } else {
+        var s = shape === "truncated_pyramid" ? d.top / a : 1;
+        var top = base.map(function (p) { return V(p.x * s, h, p.z * s); });
+        letters.forEach(function (L, i) { P[L + "1"] = top[i]; named.push(L + "1"); });
+        P.O1 = V(0, h, 0);
+        faces.push(top.slice());
+        base.forEach(function (p, i) {
+          var j = (i + 1) % n;
+          faces.push([p, base[j], top[j], top[i]]);
+          edges.push([letters[i], letters[j]], [letters[i] + "1", letters[j] + "1"], [letters[i], letters[i] + "1"]);
+        });
+      }
+      surfaces = faces.map(function (f) {
+        var pl = planar(f);
+        return { contains: function (q) { return Math.abs(pl.n.dot(q) - pl.d) < eps; }, normal: function () { return pl.n; } };
+      });
+      // Беттердің үшбұрыштары (әр бет тегіс түспен боялуы үшін индекссіз)
+      var pos = [];
+      faces.forEach(function (f) {
+        for (var i = 1; i < f.length - 1; i++) pos.push(f[0].x, f[0].y, f[0].z, f[i].x, f[i].y, f[i].z, f[i + 1].x, f[i + 1].y, f[i + 1].z);
+      });
+      mesh = new T.BufferGeometry();
+      mesh.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+      mesh.computeVertexNormals();
+    } else if (shape === "sphere") {
+      P.O = V(0, 0, 0); P.A = V(-r, 0, 0); P.B = V(r, 0, 0); P.N = V(0, r, 0);
+      named.push("O");
+      surfaces = [{
+        contains: function (q) { return Math.abs(q.length() - r) < eps; },
+        normal: function (q) { return q.clone().normalize(); },
+      }];
+      mesh = new T.SphereGeometry(r, 64, 40);
+    } else {
+      // Айналу денелері: табан радиусы r0 (y = 0), жоғарғы радиус r1 (y = h)
+      var r0 = r, r1 = shape === "cylinder" ? r : shape === "cone" ? 0 : d.top;
+      P.O = V(0, 0, 0); P.A = V(-r0, 0, 0); P.B = V(r0, 0, 0);
+      named.push("O");
+      if (shape === "cone") { P.S = V(0, h, 0); named.push("S"); }
+      else { P.O1 = V(0, h, 0); P.A1 = V(-r1, h, 0); P.B1 = V(r1, h, 0); }
+      var k2 = (r0 - r1) / h;
+      surfaces.push({ contains: function (q) { return Math.abs(q.y) < eps; }, normal: function () { return V(0, -1, 0); } });
+      if (r1 > 0) surfaces.push({ contains: function (q) { return Math.abs(q.y - h) < eps; }, normal: function () { return V(0, 1, 0); } });
+      surfaces.push({
+        contains: function (q) { return Math.abs(Math.hypot(q.x, q.z) - (r0 - k2 * q.y)) < eps; },
+        normal: function (q) {
+          var rho = Math.hypot(q.x, q.z);
+          if (rho < 1e-9) return V(0, 1, 0);
+          return V(q.x / rho, k2, q.z / rho).normalize();
+        },
+      });
+      mesh = new T.CylinderGeometry(r1, r0, h, 72, 1);
+      mesh.translate(0, h / 2, 0);
+    }
+
+    // Мұғалім/ЖИ қосқан нүктелер: кесінді бойында, a-дан b-ға қарай t үлесі
+    var extraNames = [];
+    (d.points || []).forEach(function (p) {
+      if (P[p.name]) return; // бар төбені қайта анықтауға болмайды (сервер де тексереді)
+      if (P[p.a] && P[p.b]) { P[p.name] = P[p.a].clone().lerp(P[p.b], p.t); extraNames.push(p.name); }
+    });
+
+    var edgeKey = {};
+    edges.forEach(function (e) { edgeKey[e[0] + "|" + e[1]] = edgeKey[e[1] + "|" + e[0]] = true; });
+
+    var box = new T.Box3();
+    Object.keys(P).forEach(function (k2) { box.expandByPoint(P[k2]); });
+    if (shape === "sphere") box.expandByPoint(V(0, -r, 0)).expandByPoint(V(0, 0, r)).expandByPoint(V(0, 0, -r));
+    if (["cylinder", "cone", "truncated_cone"].indexOf(shape) >= 0) box.expandByPoint(V(0, 0, r)).expandByPoint(V(0, 0, -r));
+    var center = box.getCenter(new T.Vector3());
+    var size = 0;
+    Object.keys(P).forEach(function (k2) { size = Math.max(size, P[k2].distanceTo(center)); });
+    if (shape !== "sphere" && flat === false) size = Math.max(size, Math.hypot(r, h / 2));
+    if (shape === "sphere") size = r;
+
+    return { shape: shape, P: P, surfaces: surfaces, edges: edges, edgeKey: edgeKey, mesh: mesh, flat: flat,
+      named: named, extraNames: extraNames, center: center, size: size || 1, h: h, r: r,
+      r1: shape === "cylinder" ? r : shape === "truncated_cone" ? d.top : 0 };
+  }
+
+  /* Нүкте көріне ме: оны қамтитын бет камераға қараса ғана (фигура дөңес) */
+  function solidPointVisible(model, q, cam) {
+    var toCam = new window.THREE.Vector3().subVectors(cam, q);
+    for (var i = 0; i < model.surfaces.length; i++) {
+      var s = model.surfaces[i];
+      if (s.contains(q) && s.normal(q).dot(toCam) > 1e-9) return true;
+    }
+    return false;
+  }
+
+  /* Сызықтарды жуан түтікшелерден жинау (WebGL сызығы 1 пиксель ғана) */
+  function TubeBuilder() {
+    this.pos = [];
+  }
+  TubeBuilder.prototype.tube = function (p, q, radius) {
+    var T = window.THREE;
+    var dir = new T.Vector3().subVectors(q, p);
+    if (dir.lengthSq() < 1e-18) return;
+    dir.normalize();
+    var u = Math.abs(dir.y) < 0.9 ? new T.Vector3(0, 1, 0) : new T.Vector3(1, 0, 0);
+    u.cross(dir).normalize();
+    var v = new T.Vector3().crossVectors(dir, u);
+    var ring = [];
+    for (var i = 0; i < 6; i++) {
+      var ang = (i / 6) * Math.PI * 2;
+      ring.push(u.clone().multiplyScalar(Math.cos(ang) * radius).add(v.clone().multiplyScalar(Math.sin(ang) * radius)));
+    }
+    for (var j = 0; j < 6; j++) {
+      var o1 = ring[j], o2 = ring[(j + 1) % 6];
+      var a1 = p.clone().add(o1), a2 = p.clone().add(o2), b1 = q.clone().add(o1), b2 = q.clone().add(o2);
+      this.pos.push(a1.x, a1.y, a1.z, b1.x, b1.y, b1.z, b2.x, b2.y, b2.z, a1.x, a1.y, a1.z, b2.x, b2.y, b2.z, a2.x, a2.y, a2.z);
+    }
+  };
+  TubeBuilder.prototype.joint = function (p, radius) {
+    // Сызықтар түйіскен жердегі кішкентай октаэдр — бұрыштар тесік болмауы үшін
+    var e = [[radius, 0, 0], [-radius, 0, 0], [0, radius, 0], [0, -radius, 0], [0, 0, radius], [0, 0, -radius]];
+    var f = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
+    var pos = this.pos;
+    f.forEach(function (t) { t.forEach(function (i) { pos.push(p.x + e[i][0], p.y + e[i][1], p.z + e[i][2]); }); });
+  };
+  TubeBuilder.prototype.geometry = function () {
+    var g = new window.THREE.BufferGeometry();
+    g.setAttribute("position", new window.THREE.Float32BufferAttribute(this.pos, 3));
+    return g;
+  };
+
+  function solidLabelNode(text, kind) {
+    var el = document.createElement("span");
+    el.className = kind === "point" ? "solid-label solid-label-point" : "solid-label solid-label-size";
+    var m = /^(.*?)(\d+)$/.exec(text);
+    if (kind === "point" && m && m[1]) {
+      el.appendChild(document.createTextNode(m[1]));
+      var sub = document.createElement("sub");
+      sub.textContent = m[2];
+      el.appendChild(sub);
+    } else {
+      el.textContent = text;
+    }
+    return el;
+  }
+
+  document.addEventListener("alpine:init", function () {
+    Alpine.data("solid3d", function () {
+      var ctx = null; // Three.js объектілері Alpine реактивтілігінен тыс сақталады
+      var VIEWS = {
+        space: { theta: 0.55, phi: 1.12 },
+        front: { theta: 0, phi: Math.PI / 2 },
+        top: { theta: 0, phi: 0.0001 },
+        side: { theta: Math.PI / 2, phi: Math.PI / 2 },
+      };
+      return {
+        failed: false,
+        rotating: false,
+        view: "space",
+        init: function () {
+          var self = this;
+          var visual = readJson(this.$el);
+          whenThree(function () {
+            whenVisible(self.$refs.stage, function () { self.setup(visual.data); });
+          });
+        },
+        setup: function (data) {
+          var T = window.THREE;
+          var self = this;
+          var renderer;
+          try {
+            renderer = new T.WebGLRenderer({ canvas: this.$refs.canvas, antialias: true, alpha: true });
+          } catch (e) {
+            this.failed = true;
+            return;
+          }
+          var model = buildSolid(data);
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.outputColorSpace = T.SRGBColorSpace;
+          var scene = new T.Scene();
+          var camera = new T.PerspectiveCamera(32, 1, model.size * 0.05, model.size * 40);
+          scene.add(camera);
+          scene.add(new T.AmbientLight(0xffffff, 1.6));
+          var light = new T.DirectionalLight(0xffffff, 2.2);
+          light.position.set(1.5, 2, 3);
+          camera.add(light);
+
+          var faceMat = new T.MeshPhongMaterial({
+            color: 0xa78bfa, transparent: true, opacity: 0.3, side: T.DoubleSide, depthWrite: false,
+            flatShading: model.flat, shininess: 40, specular: 0x333333,
+          });
+          scene.add(new T.Mesh(model.mesh, faceMat));
+
+          // Қималар: жартылай мөлдір сары көпбұрыш
+          var sections = [];
+          (data.sections || []).forEach(function (sec) {
+            var pts = sec.points.map(function (nm) { return model.P[nm]; }).filter(Boolean);
+            if (pts.length < 3) return;
+            var pos = [];
+            for (var i = 1; i < pts.length - 1; i++) pos.push(pts[0].x, pts[0].y, pts[0].z, pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z);
+            var g = new T.BufferGeometry();
+            g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+            scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false })));
+            sections.push(pts);
+          });
+
+          // Тұрақты сызықтар: қырлар, шеңберлер, қосымша кесінділер, қима шекаралары
+          var lines = [];
+          var seg = function (p, q, pieces) {
+            var out = [];
+            for (var i = 0; i <= pieces; i++) out.push(p.clone().lerp(q, i / pieces));
+            return out;
+          };
+          // Шеңбер: көрінуі хорданың ортасымен емес, доғаның өз нүктесімен тексеріледі (mids)
+          var circle = function (y, rad) {
+            var out = [], mids = [];
+            for (var i = 0; i <= 128; i++) {
+              var ang = (i / 128) * Math.PI * 2, mid = ((i + 0.5) / 128) * Math.PI * 2;
+              out.push(new T.Vector3(rad * Math.cos(ang), y, rad * Math.sin(ang)));
+              if (i < 128) mids.push(new T.Vector3(rad * Math.cos(mid), y, rad * Math.sin(mid)));
+            }
+            out.mids = mids;
+            return out;
+          };
+          model.edges.forEach(function (e) { lines.push({ pts: seg(model.P[e[0]], model.P[e[1]], 1), style: "edge", joints: true }); });
+          if (model.shape === "sphere") lines.push({ pts: circle(0, model.r), style: "edge" });
+          else if (!model.flat) {
+            lines.push({ pts: circle(0, model.r), style: "edge" });
+            if (model.r1 > 0) lines.push({ pts: circle(model.h, model.r1), style: "edge" });
+          }
+          var labels = [];
+          var used = {};
+          (data.segments || []).forEach(function (s) {
+            var p = model.P[s.a], q = model.P[s.b];
+            if (!p || !q) return;
+            used[s.a] = used[s.b] = true;
+            if (!model.edgeKey[s.a + "|" + s.b]) lines.push({ pts: seg(p, q, 40), style: "accent" });
+            if (s.label) labels.push({ text: s.label, pos: p.clone().lerp(q, 0.5), kind: "size" });
+          });
+          sections.forEach(function (pts) {
+            pts.forEach(function (p, i) { lines.push({ pts: seg(p, pts[(i + 1) % pts.length], 40), style: "section" }); });
+          });
+          (data.sections || []).forEach(function (sec) { sec.points.forEach(function (nm) { used[nm] = true; }); });
+          (data.points || []).forEach(function (p) { used[p.name] = used[p.a] = used[p.b] = true; });
+
+          // Нүкте аттары: көпжақтың барлық төбесі, қалғандары — есепте қолданылса
+          var dots = [];
+          Object.keys(model.P).forEach(function (nm) {
+            var isVertex = model.named.indexOf(nm) >= 0;
+            if (!isVertex && !used[nm]) return;
+            labels.push({ text: nm, pos: model.P[nm], kind: "point" });
+            // Көпжақтың төбелері мен конус ұшына нүкте қойылмайды (қырлар түйіседі), қалғандарына қойылады
+            var corner = model.flat ? isVertex : nm === "S";
+            if (!corner) dots.push(model.P[nm]);
+          });
+          var dotGeo = new T.SphereGeometry(model.size * 0.018, 14, 10);
+          var dotMat = new T.MeshBasicMaterial({ color: 0x1e1b4b });
+          dots.forEach(function (p) { var m = new T.Mesh(dotGeo, dotMat); m.position.copy(p); scene.add(m); });
+
+          var labelLayer = this.$refs.labels;
+          labelLayer.textContent = "";
+          labels.forEach(function (l) { l.el = solidLabelNode(l.text, l.kind); labelLayer.appendChild(l.el); });
+
+          var lineMats = {};
+          Object.keys(SOLID_STYLE).forEach(function (k) {
+            lineMats[k] = new T.MeshBasicMaterial({ color: SOLID_STYLE[k].color });
+            lineMats[k + "_h"] = new T.MeshBasicMaterial({ color: SOLID_STYLE[k].hidden, transparent: true, opacity: 0.9 });
+          });
+          var lineMeshes = [];
+
+          ctx = {
+            renderer: renderer, scene: scene, camera: camera, model: model, lines: lines, labels: labels,
+            lineMats: lineMats, lineMeshes: lineMeshes, target: model.center.clone(),
+            theta: VIEWS.space.theta, phi: VIEWS.space.phi, radius: model.size * 4.4,
+            dirty: true, frame: 0, pointers: {}, pinch: 0, faceMat: faceMat, dotGeo: dotGeo,
+          };
+
+          this.bindControls();
+          ctx.ro = new ResizeObserver(function () { self.resize(); });
+          ctx.ro.observe(this.$refs.stage);
+          this.resize();
+          ctx.radius = model.size * 4.4 * (ctx.fit || 1);
+          this.placeCamera();
+        },
+
+        /* Камераға қарай көрінетін/көрінбейтін бөліктерді қайта жинау */
+        rebuildLines: function () {
+          var T = window.THREE;
+          var m = ctx.model, cam = ctx.camera.position;
+          var size = m.size;
+          var builders = {};
+          Object.keys(SOLID_STYLE).forEach(function (k) { builders[k] = new TubeBuilder(); builders[k + "_h"] = new TubeBuilder(); });
+          var dash = size * 0.055, gap = size * 0.04, period = dash + gap;
+
+          var drawLine = function (pts, style, forceVisible, joints) {
+            var mids = pts.mids;
+            var st = SOLID_STYLE[style];
+            var rad = st.r * size, radH = rad * 0.75;
+            var s = 0;
+            for (var i = 0; i < pts.length - 1; i++) {
+              var p = pts[i], q = pts[i + 1];
+              var len = p.distanceTo(q);
+              var mid = mids ? mids[i] : p.clone().lerp(q, 0.5);
+              var visible = forceVisible || solidPointVisible(m, mid, cam);
+              if (visible) {
+                builders[style].tube(p, q, rad);
+                if (joints || i > 0) builders[style].joint(p, rad);
+                if (joints) builders[style].joint(q, rad);
+              } else {
+                // Пунктир: үзінділердің орны сызық бойындағы қашықтыққа байланған (айналдырғанда «жыбырламайды»)
+                var k0 = Math.floor(s / period);
+                for (var k = k0; k * period < s + len; k++) {
+                  var a0 = Math.max(k * period, s), a1 = Math.min(k * period + dash, s + len);
+                  if (a1 > a0) builders[style + "_h"].tube(p.clone().lerp(q, (a0 - s) / len), p.clone().lerp(q, (a1 - s) / len), radH);
+                }
+              }
+              s += len;
+            }
+          };
+          ctx.lines.forEach(function (l) { drawLine(l.pts, l.style, false, l.joints); });
+
+          // Айналу денелерінің контуры (жасаушылар) камераға байланысты есептеледі
+          if (!m.flat) {
+            var phi0 = Math.atan2(cam.z, cam.x), rhoC = Math.hypot(cam.x, cam.z);
+            if (m.shape === "sphere") {
+              var dist = cam.length();
+              if (dist > m.r) {
+                var c = cam.clone().multiplyScalar((m.r * m.r) / (dist * dist));
+                var rs = m.r * Math.sqrt(1 - (m.r * m.r) / (dist * dist));
+                var w = cam.clone().normalize();
+                var u = Math.abs(w.y) < 0.9 ? new T.Vector3(0, 1, 0) : new T.Vector3(1, 0, 0);
+                u.cross(w).normalize();
+                var v = new T.Vector3().crossVectors(w, u);
+                var outline = [];
+                for (var i = 0; i <= 128; i++) {
+                  var ang = (i / 128) * Math.PI * 2;
+                  outline.push(c.clone().add(u.clone().multiplyScalar(Math.cos(ang) * rs)).add(v.clone().multiplyScalar(Math.sin(ang) * rs)));
+                }
+                drawLine(outline, "edge", true);
+              }
+            } else {
+              var r0 = m.r, r1 = m.r1, h = m.h, k2 = (r0 - r1) / h;
+              var cosv = (r0 - k2 * cam.y) / rhoC;
+              if (rhoC > 1e-9 && Math.abs(cosv) <= 1) {
+                [1, -1].forEach(function (sgn) {
+                  var th = phi0 + sgn * Math.acos(cosv);
+                  var p = new T.Vector3(r0 * Math.cos(th), 0, r0 * Math.sin(th));
+                  var q = new T.Vector3(r1 * Math.cos(th), h, r1 * Math.sin(th));
+                  drawLine([p, q], "edge", true, true);
+                });
+              }
+            }
+          }
+
+          ctx.lineMeshes.forEach(function (mesh) { ctx.scene.remove(mesh); mesh.geometry.dispose(); });
+          ctx.lineMeshes = [];
+          Object.keys(builders).forEach(function (k) {
+            if (!builders[k].pos.length) return;
+            var mesh = new T.Mesh(builders[k].geometry(), ctx.lineMats[k]);
+            ctx.scene.add(mesh);
+            ctx.lineMeshes.push(mesh);
+          });
+        },
+
+        placeLabels: function () {
+          var T = window.THREE;
+          var stage = this.$refs.stage;
+          var w = stage.clientWidth, hgt = stage.clientHeight;
+          var cam = ctx.camera;
+          var c = ctx.target.clone().project(cam);
+          var cx = (c.x * 0.5 + 0.5) * w, cy = (-c.y * 0.5 + 0.5) * hgt;
+          ctx.labels.forEach(function (l) {
+            var p = l.pos.clone().project(cam);
+            var x = (p.x * 0.5 + 0.5) * w, y = (-p.y * 0.5 + 0.5) * hgt;
+            var dx = x - cx, dy = y - cy, len = Math.hypot(dx, dy);
+            if (len < 1) { dx = 0; dy = -1; len = 1; }
+            var off = l.kind === "point" ? 15 : 20;
+            x += (dx / len) * off;
+            y += (dy / len) * off;
+            l.el.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) translate(-50%,-50%)";
+            l.el.style.visibility = p.z > 1 ? "hidden" : "visible";
+          });
+        },
+
+        render: function () {
+          if (!ctx) return;
+          if (ctx.dirty) { this.rebuildLines(); ctx.dirty = false; }
+          ctx.renderer.render(ctx.scene, ctx.camera);
+          this.placeLabels();
+        },
+        requestRender: function () {
+          var self = this;
+          if (!ctx || ctx.frame) return;
+          ctx.frame = requestAnimationFrame(function () { ctx.frame = 0; self.render(); });
+        },
+        placeCamera: function () {
+          var c = ctx;
+          c.phi = Math.min(Math.PI - 0.0001, Math.max(0.0001, c.phi));
+          var sp = Math.sin(c.phi);
+          c.camera.position.set(
+            c.target.x + c.radius * sp * Math.sin(c.theta),
+            c.target.y + c.radius * Math.cos(c.phi),
+            c.target.z + c.radius * sp * Math.cos(c.theta)
+          );
+          c.camera.up.set(0, 1, 0);
+          if (c.phi < 0.001) c.camera.up.set(-Math.sin(c.theta), 0, -Math.cos(c.theta));
+          c.camera.lookAt(c.target);
+          c.dirty = true;
+          this.requestRender();
+        },
+        resize: function () {
+          if (!ctx) return;
+          var stage = this.$refs.stage;
+          var w = stage.clientWidth, h = stage.clientHeight;
+          if (!w || !h) return;
+          ctx.renderer.setSize(w, h, false);
+          ctx.camera.aspect = w / h;
+          // Тар экранда (телефон) фигура толық сыюы үшін алыстаймыз
+          ctx.fit = w / h < 1 ? 1 / Math.max(w / h, 0.6) : 1;
+          ctx.camera.updateProjectionMatrix();
+          ctx.dirty = true;
+          this.requestRender();
+        },
+        setView: function (name) {
+          if (!ctx) return;
+          this.stopRotate();
+          var v = VIEWS[name];
+          ctx.theta = v.theta;
+          ctx.phi = v.phi;
+          ctx.radius = ctx.model.size * 4.4 * (ctx.fit || 1);
+          this.view = name;
+          this.placeCamera();
+        },
+        rotateBy: function (dTheta, dPhi) {
+          ctx.theta += dTheta;
+          ctx.phi += dPhi;
+          this.view = "";
+          this.placeCamera();
+        },
+        zoomBy: function (factor) {
+          var s = ctx.model.size;
+          ctx.radius = Math.min(s * 10, Math.max(s * 1.7, ctx.radius * factor));
+          this.placeCamera();
+        },
+        toggleRotate: function () {
+          if (this.rotating) { this.stopRotate(); return; }
+          if (!ctx) return;
+          var self = this;
+          this.rotating = true;
+          this.view = "";
+          var step = function () {
+            if (!self.rotating || !ctx) return;
+            ctx.theta += 0.008;
+            self.placeCamera();
+            ctx.spin = requestAnimationFrame(step);
+          };
+          ctx.spin = requestAnimationFrame(step);
+        },
+        stopRotate: function () {
+          this.rotating = false;
+          if (ctx && ctx.spin) { cancelAnimationFrame(ctx.spin); ctx.spin = 0; }
+        },
+        bindControls: function () {
+          var self = this;
+          var el = this.$refs.canvas;
+          var ptrs = ctx.pointers;
+          el.addEventListener("pointerdown", function (e) {
+            el.setPointerCapture(e.pointerId);
+            ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+            self.stopRotate();
+            el.classList.add("cursor-grabbing");
+          });
+          el.addEventListener("pointermove", function (e) {
+            var p = ptrs[e.pointerId];
+            if (!p) return;
+            var ids = Object.keys(ptrs);
+            if (ids.length === 1) {
+              self.rotateBy(-(e.clientX - p.x) * 0.009, -(e.clientY - p.y) * 0.009);
+            } else if (ids.length === 2) {
+              var other = ptrs[ids[0] == e.pointerId ? ids[1] : ids[0]];
+              var before = Math.hypot(p.x - other.x, p.y - other.y);
+              var after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+              if (before > 0 && after > 0) self.zoomBy(before / after);
+            }
+            p.x = e.clientX;
+            p.y = e.clientY;
+          });
+          var up = function (e) {
+            delete ptrs[e.pointerId];
+            if (!Object.keys(ptrs).length) el.classList.remove("cursor-grabbing");
+          };
+          el.addEventListener("pointerup", up);
+          el.addEventListener("pointercancel", up);
+          el.addEventListener("wheel", function (e) {
+            e.preventDefault();
+            self.zoomBy(Math.exp(e.deltaY * 0.0012));
+          }, { passive: false });
+          el.addEventListener("dblclick", function () { self.setView("space"); });
+        },
+        key: function (e) {
+          if (!ctx) return;
+          var map = { ArrowLeft: [0.15, 0], ArrowRight: [-0.15, 0], ArrowUp: [0, 0.12], ArrowDown: [0, -0.12] };
+          if (map[e.key]) { e.preventDefault(); this.stopRotate(); this.rotateBy(map[e.key][0], map[e.key][1]); }
+          else if (e.key === "+" || e.key === "=") { e.preventDefault(); this.zoomBy(0.85); }
+          else if (e.key === "-") { e.preventDefault(); this.zoomBy(1.18); }
+        },
+        destroy: function () {
+          if (!ctx) return;
+          this.stopRotate();
+          if (ctx.frame) cancelAnimationFrame(ctx.frame);
+          if (ctx.ro) ctx.ro.disconnect();
+          ctx.scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+          ctx.renderer.dispose();
+          ctx.renderer.forceContextLoss();
+          ctx = null;
         },
       };
     });

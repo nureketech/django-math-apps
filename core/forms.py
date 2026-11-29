@@ -325,7 +325,7 @@ def clean_see(data):
     from pydantic import TypeAdapter
     from pydantic import ValidationError as PydanticValidationError
 
-    from .ai import Visual
+    from .ai import Visual, solid_problems
 
     errors = []
     examples = []
@@ -343,7 +343,10 @@ def clean_see(data):
         visual_clean = visual
     else:
         try:
-            visual_clean = TypeAdapter(Visual).validate_python(visual).model_dump()
+            parsed = TypeAdapter(Visual).validate_python(visual)
+            visual_clean = parsed.model_dump()
+            if parsed.type == "solid_3d":
+                errors += [msg.replace("solid_3d", "3D модель", 1) for msg in solid_problems(parsed.data)]
         except PydanticValidationError as exc:
             first = exc.errors()[0]
             where = " → ".join(str(p) for p in first.get("loc", ()) if not str(p).endswith("Visual"))
