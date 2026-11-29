@@ -51,7 +51,7 @@
   <main class="print-sheet" data-math>
     <header class="sheet-header">
       <div class="min-w-0 flex-1">
-        <p class="sheet-brand"><span class="sheet-logo">{% icon "light-bulb" "size-3.5" %}</span>ТүсінМат · {% translate "Түсін – Көр – Тексер" %}</p>
+        <p class="sheet-brand">{% include "core/partials/logo_mark.html" with cls="size-[18px]" %}ТүсінМат · {% translate "Түсін – Көр – Тексер" %}</p>
         <h1 class="sheet-title">{{ card.title }}</h1>
         <p class="sheet-meta">{{ card.grade }}-{% translate "сынып" %} · {{ card.get_section_display }}{% if card.topic %} · {{ card.topic }}{% endif %}</p>
         <div class="sheet-fields">

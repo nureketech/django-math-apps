@@ -6,6 +6,11 @@
   <meta name="theme-color" content="#4f46e5">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}{% translate "Түсін – Көр – Тексер" %}{% endblock %} · ТүсінМат</title>
+  <meta name="description" content="{% block meta_description %}{% translate 'ТүсінМат — математиканы жасанды интеллект көмегімен «Түсін – Көр – Тексер» әдісі арқылы түсіндіретін мұғалімдерге арналған тегін платформа.' %}{% endblock %}">
+  <meta property="og:site_name" content="ТүсінМат">
+  <meta property="og:title" content="{% block og_title %}ТүсінМат — {% translate 'математиканы түсінікті етейік' %}{% endblock %}">
+  <meta property="og:description" content="{% translate 'ЖИ бір минутта қадамдық шешім, өмірлік мысал, график және деңгейлік тест жасайды. Оқушылар QR-код арқылы кіреді.' %}">
+  <meta property="og:type" content="website">
   <link rel="icon" href="{% static 'core/favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'vendor/inter/inter.css' %}">
   <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
@@ -21,15 +26,15 @@
   {% block header %}
   <header class="sticky top-0 z-40 border-b border-slate-200/70 bg-white/85 backdrop-blur" x-data="{ open: false }" @keydown.escape.window="open = false">
     <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-      <a href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'home' %}{% endif %}" class="flex items-center gap-2.5 rounded-xl">
-        <span class="grid size-9 place-items-center rounded-xl bg-indigo-600 text-white shadow-sm">{% icon "light-bulb" "size-5" %}</span>
-        <span class="text-lg font-bold tracking-tight text-slate-900">Түсін<span class="text-indigo-600">Мат</span></span>
+      <a href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'home' %}{% endif %}" class="rounded-xl" aria-label="ТүсінМат — {% translate 'басты бет' %}">
+        {% include "core/partials/logo.html" with cls="size-9" %}
       </a>
 
       <nav class="hidden items-center gap-1 md:flex" aria-label="{% translate 'Негізгі мәзір' %}">
         {% if user.is_authenticated %}
           <a href="{% url 'dashboard' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'dashboard' %}bg-slate-100 text-slate-900{% endif %}">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
           <a href="{% url 'library' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'library' or request.resolver_match.url_name == 'library_detail' %}bg-slate-100 text-slate-900{% endif %}">{% icon "building-library" %}{% translate "Кітапхана" %}</a>
+          <a href="{% url 'help' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'help' %}bg-slate-100 text-slate-900{% endif %}">{% icon "book-open" %}{% translate "Нұсқаулық" %}</a>
           {% block nav_extra %}{% endblock %}
           <span class="mx-2 h-6 w-px bg-slate-200" aria-hidden="true"></span>
           <span class="flex items-center gap-2 px-2 text-sm text-slate-600">{% icon "user-circle" "size-5 text-slate-400" %}<span class="max-w-48 truncate">{{ user|display_name }}</span></span>
@@ -37,6 +42,10 @@
             <button type="submit" class="btn btn-ghost">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
           </form>
         {% else %}
+          <a href="{% url 'home' %}#features" class="btn btn-ghost">{% translate "Мүмкіндіктер" %}</a>
+          <a href="{% url 'help' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'help' %}bg-slate-100 text-slate-900{% endif %}">{% translate "Нұсқаулық" %}</a>
+          <a href="{% url 'about' %}" class="btn btn-ghost {% if request.resolver_match.url_name == 'about' %}bg-slate-100 text-slate-900{% endif %}">{% translate "Платформа туралы" %}</a>
+          <span class="mx-1 h-6 w-px bg-slate-200" aria-hidden="true"></span>
           <a href="{% url 'login' %}" class="btn btn-ghost">{% translate "Кіру" %}</a>
           <a href="{% url 'register' %}" class="btn btn-primary">{% translate "Тіркелу" %}</a>
         {% endif %}
@@ -54,10 +63,14 @@
           <p class="px-4 py-2 text-sm text-slate-500">{{ user|display_name }}</p>
           <a href="{% url 'dashboard' %}" class="btn btn-ghost justify-start">{% icon "squares-2x2" %}{% translate "Менің карточкаларым" %}</a>
           <a href="{% url 'library' %}" class="btn btn-ghost justify-start">{% icon "building-library" %}{% translate "Кітапхана" %}</a>
+          <a href="{% url 'help' %}" class="btn btn-ghost justify-start">{% icon "book-open" %}{% translate "Нұсқаулық" %}</a>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}
             <button type="submit" class="btn btn-ghost w-full justify-start">{% icon "arrow-right-start-on-rectangle" %}{% translate "Шығу" %}</button>
           </form>
         {% else %}
+          <a href="{% url 'home' %}#features" class="btn btn-ghost justify-start">{% icon "sparkles" %}{% translate "Мүмкіндіктер" %}</a>
+          <a href="{% url 'help' %}" class="btn btn-ghost justify-start">{% icon "book-open" %}{% translate "Нұсқаулық" %}</a>
+          <a href="{% url 'about' %}" class="btn btn-ghost justify-start">{% icon "information-circle" %}{% translate "Платформа туралы" %}</a>
           <a href="{% url 'login' %}" class="btn btn-ghost justify-start">{% icon "arrow-right-end-on-rectangle" %}{% translate "Кіру" %}</a>
           <a href="{% url 'register' %}" class="btn btn-primary">{% translate "Тіркелу" %}</a>
         {% endif %}
@@ -71,12 +84,7 @@
   </main>
 
   {% block footer %}
-  <footer class="mt-16 border-t border-slate-200 bg-white">
-    <div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:px-6 lg:px-8">
-      <p>ТүсінМат · {% translate "«Түсін – Көр – Тексер» әдісі" %}</p>
-      <p>{% translate "Математика мұғалімдеріне арналған тегін платформа" %}</p>
-    </div>
-  </footer>
+  {% include "core/partials/footer.html" %}
   {% endblock %}
 
   {# Қысқа хабарламалар (toast) #}

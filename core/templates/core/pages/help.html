@@ -1,0 +1,60 @@
+{% extends "core/pages/page_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Нұсқаулық" %}{% endblock %}
+{% block eyebrow %}{% translate "Нұсқаулық" %}{% endblock %}
+{% block page_title %}{% translate "ТүсінМат-ты қалай қолдану керек" %}{% endblock %}
+{% block page_lead %}{% translate "Бірінші карточкадан бастап тірі викторинаға дейін — қадам-қадаммен. Сабаққа дайындық шамамен 5 минут алады." %}{% endblock %}
+{% block page_body %}
+<nav class="mb-10 flex flex-wrap gap-2 text-sm" aria-label="{% translate 'Бөлімдер' %}">
+  <a href="#teacher" class="badge bg-indigo-50 py-1.5 text-indigo-700 hover:bg-indigo-100">{% translate "Мұғалімге" %}</a>
+  <a href="#student" class="badge bg-indigo-50 py-1.5 text-indigo-700 hover:bg-indigo-100">{% translate "Оқушыға" %}</a>
+  <a href="#live" class="badge bg-indigo-50 py-1.5 text-indigo-700 hover:bg-indigo-100">{% translate "Тірі викторина" %}</a>
+  <a href="#print" class="badge bg-indigo-50 py-1.5 text-indigo-700 hover:bg-indigo-100">{% translate "Басып шығару" %}</a>
+  <a href="#faq" class="badge bg-indigo-50 py-1.5 text-indigo-700 hover:bg-indigo-100">{% translate "Жиі сұрақтар" %}</a>
+</nav>
+
+<section id="teacher" class="scroll-mt-24">
+  <h2>{% translate "Мұғалімге: алғашқы сабақ" %}</h2>
+  <ol class="mt-6 space-y-5">
+    {% for step in teacher_steps %}
+    <li class="flex gap-4">
+      <span class="grid size-10 shrink-0 place-items-center rounded-full bg-indigo-600 font-bold text-white">{{ forloop.counter }}</span>
+      <div><p class="text-lg font-bold text-slate-900">{{ step.title }}</p><p class="mt-1 text-slate-600">{{ step.text }}</p></div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section id="student" class="scroll-mt-24">
+  <h2>{% translate "Оқушыға" %}</h2>
+  <div class="mt-5 grid gap-4 sm:grid-cols-3">
+    <div class="panel p-5"><span class="text-indigo-600">{% icon "qr-code" "size-7" %}</span><p class="mt-3 font-bold">{% translate "QR-кодты сканерлеңіз" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "Немесе басты беттегі өріске тақтадағы 6 таңбалы кодты жазыңыз." %}</p></div>
+    <div class="panel p-5"><span class="text-indigo-600">{% icon "user-circle" "size-7" %}</span><p class="mt-3 font-bold">{% translate "Атыңызды жазыңыз" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "Тіркелу, телефон нөмірі немесе email керек емес." %}</p></div>
+    <div class="panel p-5"><span class="text-indigo-600">{% icon "check-badge" "size-7" %}</span><p class="mt-3 font-bold">{% translate "Оқып, тестті тапсырыңыз" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "Жаттығу режимінде әр жауаптан кейін түсіндірме бірден шығады." %}</p></div>
+  </div>
+</section>
+
+<section id="live" class="scroll-mt-24">
+  <h2>{% translate "Тірі викторина" %}</h2>
+  <p>{% translate "Карточканы сыныпқа бергенде «Тірі викторина» режимін таңдаңыз да, тапсырма бетінде «Викторинаны бастау (проектор)» батырмасын басыңыз. Оқушылар QR-код арқылы қосылады, аттары экранда пайда болады. «Бастау» — бірінші сұрақ; барлығы жауап бергенде жауап өзі ашылады, экранда бағандар мен үздіктер шығады. Келесі сұраққа бос орын (Space) немесе → пернесімен өтуге болады — презентация пультімен де." %}</p>
+  <p class="mt-3 rounded-2xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-200">{% icon "trophy" "mr-1 inline size-5 align-[-4px]" %}{% translate "Ұпай: дұрыс жауап бірден берілсе — 1000, 20 секундта және одан кейін — 500. Қате жауапқа ұпай жоқ." %}</p>
+</section>
+
+<section id="print" class="scroll-mt-24">
+  <h2>{% translate "Басып шығару және PDF" %}</h2>
+  <p>{% translate "Карточка бетіндегі «Басып шығару» батырмасы A4 парақты ашады: оқушының аты-жөні, есеп, Түсін, Көр (график немесе 3D), Тексер және QR-код. «Шешімді жасыру» — оқушы өзі шығаратын жұмыс парағы, «Жауап кілтін қосу» — мұғалімге бөлек бет. «Жүктеу (PDF)» файлды бірден сақтайды." %}</p>
+</section>
+
+<section id="faq" class="scroll-mt-24">
+  <h2>{% translate "Жиі қойылатын сұрақтар" %}</h2>
+  <div class="mt-5 divide-y divide-slate-200 rounded-2xl bg-white ring-1 ring-slate-200">
+    {% for item in faq %}
+    <details class="group p-5 [&_summary::-webkit-details-marker]:hidden">
+      <summary class="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-slate-900">{{ item.q }}<span class="text-slate-400 transition group-open:rotate-180">{% icon "chevron-down" "size-5" %}</span></summary>
+      <p class="mt-3 text-slate-600">{{ item.a }}</p>
+    </details>
+    {% endfor %}
+  </div>
+  <p class="mt-6 text-slate-600">{% translate "Жауабын таппадыңыз ба?" %} <a href="{% url 'contact' %}" class="font-semibold text-indigo-700 hover:underline">{% translate "Бізге жазыңыз" %}</a>.</p>
+</section>
+{% endblock %}

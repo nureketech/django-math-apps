@@ -1,0 +1,60 @@
+{% extends "core/pages/page_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Құпиялылық саясаты" %}{% endblock %}
+{% block eyebrow %}{% translate "Құжаттар" %}{% endblock %}
+{% block page_title %}{% translate "Құпиялылық саясаты" %}{% endblock %}
+{% block page_lead %}{% translate "Біз тек платформа жұмыс істеуіне керек деректерді жинаймыз. Оқушыдан тек аты сұралады." %}{% endblock %}
+{% block page_body %}
+<p class="text-sm text-slate-500">{% translate "Соңғы жаңартылған күні: 2026 жылғы 29 қараша" %}</p>
+
+<section>
+  <h2>{% translate "1. Қандай деректер жиналады" %}</h2>
+  <div class="mt-4 grid gap-4 sm:grid-cols-2">
+    <div class="panel p-5">
+      <p class="flex items-center gap-2 font-bold text-slate-900">{% icon "academic-cap" "size-5 text-indigo-600" %}{% translate "Мұғалім" %}</p>
+      <ul class="mt-2 list-disc space-y-1 pl-5 text-slate-600">
+        <li>{% translate "аты-жөні, мектебі, қаласы, email;" %}</li>
+        <li>{% translate "құпиясөз — тек шифрланған (хэштелген) түрде, оны ешкім көре алмайды;" %}</li>
+        <li>{% translate "жасаған карточкалары, жүктеген суреттері және тапсырмалары." %}</li>
+      </ul>
+    </div>
+    <div class="panel p-5">
+      <p class="flex items-center gap-2 font-bold text-slate-900">{% icon "user-circle" "size-5 text-indigo-600" %}{% translate "Оқушы" %}</p>
+      <ul class="mt-2 list-disc space-y-1 pl-5 text-slate-600">
+        <li>{% translate "тек аты немесе лақап аты;" %}</li>
+        <li>{% translate "тест жауаптары, ұпайы, сауалнама бағалары (1–5);" %}</li>
+        <li>{% translate "телефон нөмірі, email, туған күні сұралмайды." %}</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>{% translate "2. Деректер қалай қолданылады" %}</h2>
+  <ul class="mt-3 list-disc space-y-1.5 pl-5">
+    <li>{% translate "Оқушы нәтижелерін тек сол тапсырманы берген мұғалім көреді." %}</li>
+    <li>{% translate "Кітапханаға жарияланған карточкада тек оқу материалы болады, оқушы деректері болмайды." %}</li>
+    <li>{% translate "Деректер жарнамаға қолданылмайды және үшінші тұлғаларға сатылмайды." %}</li>
+  </ul>
+</section>
+
+<section>
+  <h2>{% translate "3. Жасанды интеллект" %}</h2>
+  <p>{% translate "Карточка жасау үшін мұғалім жазған есеп мәтіні мен жүктеген суреті ЖИ қызметіне (OpenAI немесе Anthropic) жіберіледі. Оқушылардың аттары мен жауаптары ЖИ-ге жіберілмейді. Суреттегі қосымша деректер (мысалы, телефонның GPS орны) жүктеу кезінде өшіріледі." %}</p>
+</section>
+
+<section>
+  <h2>{% translate "4. Cookie және қорғаныс" %}</h2>
+  <p>{% translate "Платформа тек кіру сессиясы мен қауіпсіздік (CSRF) үшін cookie қолданады; жарнамалық немесе аналитикалық трекерлер жоқ. Шабуылдан қорғау үшін сұраныстар санын шектеуде IP мекенжайы жадта бірнеше минут қана сақталады." %}</p>
+</section>
+
+<section>
+  <h2>{% translate "5. Сақтау және өшіру" %}</h2>
+  <p>{% translate "Мұғалім карточканы өшіргенде оған байланысты тапсырмалар мен оқушы нәтижелері де өшеді. Аккаунтты толық өшіру үшін бізге хабарласыңыз — сұранысыңыз бойынша аккаунт пен оның деректері өшіріледі." %}</p>
+</section>
+
+<section>
+  <h2>{% translate "6. Байланыс" %}</h2>
+  <p>{% translate "Құпиялылыққа қатысты сұрақтар бойынша:" %} <a href="{% url 'contact' %}" class="font-semibold text-indigo-700 hover:underline">{% translate "Байланыс беті" %}</a>.</p>
+</section>
+{% endblock %}

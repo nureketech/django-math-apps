@@ -16,7 +16,7 @@
 
   {# Жоғарғы жолақ #}
   <header class="flex flex-wrap items-center gap-3 border-b border-slate-200/70 bg-white/80 px-5 py-3 backdrop-blur">
-    <a href="{% url 'assignment_detail' assignment.pk %}" class="grid size-10 place-items-center rounded-xl bg-indigo-600 text-white" title="{% translate 'Тапсырмаға оралу' %}">{% icon "light-bulb" "size-6" %}</a>
+    <a href="{% url 'assignment_detail' assignment.pk %}" class="rounded-xl" title="{% translate 'Тапсырмаға оралу' %}">{% include "core/partials/logo_mark.html" with cls="size-10" %}</a>
     <div class="min-w-0">
       <p class="truncate text-lg font-bold text-slate-900" data-math>{{ card.title }}</p>
       <p class="text-sm text-slate-500">{{ assignment.class_label }} · {% translate "Тірі викторина" %}</p>

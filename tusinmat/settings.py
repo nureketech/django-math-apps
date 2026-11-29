@@ -77,6 +77,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context_processors.platform",
             ],
         },
     },
@@ -194,6 +195,12 @@ DAILY_GENERATION_LIMIT = int(os.environ.get("DAILY_GENERATION_LIMIT", "30") or 3
 # Тіркелуге шақыру коды: бос болса, тіркелу ашық. Бірнеше код — үтірмен (мысалы, әр мектепке бөлек).
 # Кодты білетін мұғалім ғана тіркеліп, ЖИ кілтін қолдана алады. Бас/кіші әріп пен бос орын ескерілмейді.
 REGISTRATION_CODES = env_list("REGISTRATION_CODE")
+
+# Футер мен «Платформа туралы», «Байланыс» беттері. Байланыс деректері тек .env арқылы (кодта сақталмайды).
+SITE_AUTHOR = os.environ.get("SITE_AUTHOR", "") or "Адасова Камила"
+SITE_ORGANIZATION = os.environ.get("SITE_ORGANIZATION", "") or "№97 жалпы орта білім беретін мектеп, Шымкент"
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "").strip()
+CONTACT_PHONE = os.environ.get("CONTACT_PHONE", "").strip()
 
 # Тесттерде нақты ЖИ ешқашан шақырылмайды (ақша жұмсалмайды): кілттер бос, провайдер әдепкі
 if len(sys.argv) > 1 and sys.argv[1] == "test":

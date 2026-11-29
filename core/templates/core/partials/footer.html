@@ -1,0 +1,46 @@
+{% load i18n ui %}<footer class="mt-20 border-t border-slate-200 bg-white">
+  <div class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr_1fr] lg:px-8">
+    <div>
+      <a href="{% url 'home' %}" class="inline-flex rounded-xl" aria-label="ТүсінМат — {% translate 'басты бет' %}">{% include "core/partials/logo.html" with cls="size-9" %}</a>
+      <p class="mt-4 max-w-xs text-sm leading-relaxed text-slate-600">{% translate "Математиканы жасанды интеллект көмегімен «Түсін – Көр – Тексер» әдісі арқылы түсіндіретін мұғалімдерге арналған тегін платформа." %}</p>
+      {% if platform.contact_email or platform.contact_phone %}
+      <ul class="mt-4 space-y-1.5 text-sm text-slate-600">
+        {% if platform.contact_email %}<li><a href="mailto:{{ platform.contact_email }}" class="inline-flex items-center gap-2 hover:text-indigo-700">{% icon "envelope" "size-4 text-slate-400" %}{{ platform.contact_email }}</a></li>{% endif %}
+        {% if platform.contact_phone %}<li><a href="tel:{{ platform.contact_phone|cut:' ' }}" class="inline-flex items-center gap-2 hover:text-indigo-700">{% icon "device-phone-mobile" "size-4 text-slate-400" %}{{ platform.contact_phone }}</a></li>{% endif %}
+      </ul>
+      {% endif %}
+    </div>
+    <nav aria-labelledby="footer-platform">
+      <p id="footer-platform" class="text-sm font-bold text-slate-900">{% translate "Платформа" %}</p>
+      <ul class="mt-3 space-y-2 text-sm text-slate-600">
+        <li><a href="{% url 'home' %}#features" class="hover:text-indigo-700">{% translate "Мүмкіндіктер" %}</a></li>
+        <li><a href="{% url 'library' %}" class="hover:text-indigo-700">{% translate "Ортақ кітапхана" %}</a></li>
+        {% if user.is_authenticated %}<li><a href="{% url 'dashboard' %}" class="hover:text-indigo-700">{% translate "Менің карточкаларым" %}</a></li>
+        {% else %}<li><a href="{% url 'register' %}" class="hover:text-indigo-700">{% translate "Тіркелу" %}</a></li>{% endif %}
+        <li><a href="{% url 'student_enter' %}" class="hover:text-indigo-700">{% translate "Оқушы: кодпен кіру" %}</a></li>
+      </ul>
+    </nav>
+    <nav aria-labelledby="footer-help">
+      <p id="footer-help" class="text-sm font-bold text-slate-900">{% translate "Көмек" %}</p>
+      <ul class="mt-3 space-y-2 text-sm text-slate-600">
+        <li><a href="{% url 'help' %}" class="hover:text-indigo-700">{% translate "Нұсқаулық" %}</a></li>
+        <li><a href="{% url 'help' %}#faq" class="hover:text-indigo-700">{% translate "Жиі қойылатын сұрақтар" %}</a></li>
+        <li><a href="{% url 'contact' %}" class="hover:text-indigo-700">{% translate "Байланыс" %}</a></li>
+      </ul>
+    </nav>
+    <nav aria-labelledby="footer-docs">
+      <p id="footer-docs" class="text-sm font-bold text-slate-900">{% translate "Құжаттар" %}</p>
+      <ul class="mt-3 space-y-2 text-sm text-slate-600">
+        <li><a href="{% url 'about' %}" class="hover:text-indigo-700">{% translate "Платформа туралы" %}</a></li>
+        <li><a href="{% url 'privacy' %}" class="hover:text-indigo-700">{% translate "Құпиялылық саясаты" %}</a></li>
+        <li><a href="{% url 'terms' %}" class="hover:text-indigo-700">{% translate "Пайдалану шарттары" %}</a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="border-t border-slate-100">
+    <div class="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+      <p>© {{ platform.year }} ТүсінМат · {% translate "Авторы:" %} {{ platform.author }}, {{ platform.organization }}</p>
+      <p class="flex items-center gap-1.5"><span class="size-2 rounded-full bg-sky-400"></span>{% translate "Түсін" %}<span class="size-2 rounded-full bg-violet-400"></span>{% translate "Көр" %}<span class="size-2 rounded-full bg-emerald-400"></span>{% translate "Тексер" %}</p>
+    </div>
+  </div>
+</footer>

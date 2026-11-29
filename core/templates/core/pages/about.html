@@ -1,0 +1,51 @@
+{% extends "core/pages/page_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Платформа туралы" %}{% endblock %}
+{% block eyebrow %}{% translate "Платформа туралы" %}{% endblock %}
+{% block page_title %}{% translate "Математиканы түсінікті ететін платформа" %}{% endblock %}
+{% block page_lead %}{% translate "ТүсінМат — мұғалімге арналған құрал: жасанды интеллект карточканың жобасын жасайды, мұғалім оны тексеріп бекітеді, ал оқушы түсінгенін сабақ үстінде бірден көрсетеді." %}{% endblock %}
+{% block page_body %}
+<section>
+  <h2>{% translate "Неге ТүсінМат?" %}</h2>
+  <div class="mt-5 grid gap-4 sm:grid-cols-3">
+    <div class="rounded-2xl bg-rose-50 p-5 ring-1 ring-rose-100"><p class="font-bold text-rose-800">{% translate "Формула — бар, түсінік — жоқ" %}</p><p class="mt-1.5 text-sm text-rose-900/80">{% translate "Оқушы ережені жаттайды, бірақ оны өмірдегі жағдаймен байланыстыра алмайды." %}</p></div>
+    <div class="rounded-2xl bg-amber-50 p-5 ring-1 ring-amber-100"><p class="font-bold text-amber-800">{% translate "Кері байланыс кеш келеді" %}</p><p class="mt-1.5 text-sm text-amber-900/80">{% translate "Қай оқушы түсінбегенін мұғалім келесі сабақта ғана біледі." %}</p></div>
+    <div class="rounded-2xl bg-sky-50 p-5 ring-1 ring-sky-100"><p class="font-bold text-sky-800">{% translate "Дайындыққа уақыт аз" %}</p><p class="mt-1.5 text-sm text-sky-900/80">{% translate "Көрнекілік пен деңгейлік тапсырма дайындау сағаттап уақыт алады." %}</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>{% translate "«Түсін – Көр – Тексер» әдісі" %}</h2>
+  <ol class="mt-5 grid gap-4 sm:grid-cols-3">
+    <li class="panel p-5"><span class="grid size-10 place-items-center rounded-xl bg-sky-500 text-white">{% icon "light-bulb" "size-5" %}</span><p class="mt-3 font-bold text-slate-900">1. {% translate "Түсін" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "Қадамдық шешім, әр қадамда «Неге?», жиі кездесетін қателер." %}</p></li>
+    <li class="panel p-5"><span class="grid size-10 place-items-center rounded-xl bg-violet-500 text-white">{% icon "eye" "size-5" %}</span><p class="mt-3 font-bold text-slate-900">2. {% translate "Көр" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "Қазақстан өмірінен мысал және интерактивті график, сызба немесе 3D модель." %}</p></li>
+    <li class="panel p-5"><span class="grid size-10 place-items-center rounded-xl bg-emerald-500 text-white">{% icon "check-badge" "size-5" %}</span><p class="mt-3 font-bold text-slate-900">3. {% translate "Тексер" %}</p><p class="mt-1 text-sm text-slate-600">{% translate "А, В, С деңгейлі тест: оқушы телефоннан жауап береді, нәтиже бірден экранда." %}</p></li>
+  </ol>
+</section>
+
+<section>
+  <h2>{% translate "Мүмкіндіктер" %}</h2>
+  <div class="mt-5">{% include "core/partials/features.html" %}</div>
+</section>
+
+<section>
+  <h2>{% translate "Біздің қағидаттар" %}</h2>
+  <ul class="mt-5 grid gap-3 sm:grid-cols-2">
+    <li class="flex gap-3">{% icon "academic-cap" "size-6 text-indigo-600" %}<p><b>{% translate "Соңғы сөз — мұғалімде." %}</b> {% translate "ЖИ тек жоба жасайды: мұғалім бекітпеген карточка оқушыға берілмейді." %}</p></li>
+    <li class="flex gap-3">{% icon "shield-check" "size-6 text-indigo-600" %}<p><b>{% translate "Оқушы деректері — минимум." %}</b> {% translate "Оқушы тіркелмейді, тек атын (немесе лақап атын) жазады." %}</p></li>
+    <li class="flex gap-3">{% icon "check-circle" "size-6 text-indigo-600" %}<p><b>{% translate "Жауап тексеріледі." %}</b> {% translate "ЖИ берген сандар серверде қайта есептеліп, сәйкессіздік белгіленеді." %}</p></li>
+    <li class="flex gap-3">{% icon "wifi" "size-6 text-indigo-600" %}<p><b>{% translate "Қарапайым жағдайда да жұмыс істейді." %}</b> {% translate "Сыныптағы Wi-Fi арқылы, ал интернет жоқ сыныпқа басып шығарылған парақ арқылы." %}</p></li>
+  </ul>
+</section>
+
+<section class="panel mt-12 flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:p-8">
+  <span class="grid size-16 shrink-0 place-items-center rounded-2xl bg-indigo-50 text-2xl font-extrabold text-indigo-700">{{ platform.author|slice:":1" }}</span>
+  <div class="flex-1">
+    <p class="text-sm font-semibold tracking-wide text-slate-500 uppercase">{% translate "Жоба авторы" %}</p>
+    <p class="mt-1 text-2xl font-bold text-slate-900">{{ platform.author }}</p>
+    <p class="text-slate-600">{{ platform.organization }}</p>
+    <p class="mt-2 text-sm text-slate-500">{% translate "«Педагогикалық идеялар фестивалі» республикалық конкурсына ұсынылған педагогикалық идея (2026)." %}</p>
+  </div>
+  <a href="{% url 'contact' %}" class="btn btn-secondary">{% icon "envelope" %}{% translate "Байланыс" %}</a>
+</section>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "core/pages/page_base.html" %}
+{% load i18n ui %}
+{% block title %}{% translate "Байланыс" %}{% endblock %}
+{% block eyebrow %}{% translate "Көмек" %}{% endblock %}
+{% block page_title %}{% translate "Байланыс" %}{% endblock %}
+{% block page_lead %}{% translate "Сұрақ, ұсыныс немесе қате туралы хабарлама — бәрін қуана қабылдаймыз. Шақыру кодын да осы жерден сұрай аласыз." %}{% endblock %}
+{% block page_body %}
+<div class="grid gap-5 sm:grid-cols-2">
+  {% if platform.contact_email %}
+  <a href="mailto:{{ platform.contact_email }}" class="panel group flex items-start gap-4 p-6 transition hover:-translate-y-0.5 hover:shadow-md">
+    <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-indigo-50 text-indigo-600">{% icon "envelope" "size-6" %}</span>
+    <span><span class="block text-sm font-semibold text-slate-500">Email</span><span class="block text-lg font-bold break-all text-slate-900 group-hover:text-indigo-700">{{ platform.contact_email }}</span></span>
+  </a>
+  {% endif %}
+  {% if platform.contact_phone %}
+  <a href="tel:{{ platform.contact_phone|cut:' ' }}" class="panel group flex items-start gap-4 p-6 transition hover:-translate-y-0.5 hover:shadow-md">
+    <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600">{% icon "device-phone-mobile" "size-6" %}</span>
+    <span><span class="block text-sm font-semibold text-slate-500">{% translate "Телефон" %}</span><span class="block text-lg font-bold text-slate-900 group-hover:text-indigo-700">{{ platform.contact_phone }}</span></span>
+  </a>
+  {% endif %}
+  <div class="panel flex items-start gap-4 p-6 {% if not platform.contact_email and not platform.contact_phone %}sm:col-span-2{% endif %}">
+    <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-violet-50 text-violet-600">{% icon "building-library" "size-6" %}</span>
+    <span><span class="block text-sm font-semibold text-slate-500">{% translate "Жоба авторы" %}</span><span class="block text-lg font-bold text-slate-900">{{ platform.author }}</span><span class="block text-slate-600">{{ platform.organization }}</span></span>
+  </div>
+</div>
+{% if not platform.contact_email and not platform.contact_phone %}
+<p class="mt-6 rounded-2xl bg-slate-50 p-4 text-slate-600 ring-1 ring-slate-200">{% translate "Байланыс email мен телефоны жақында қосылады. Әзірге мектеп әкімшілігі арқылы хабарласыңыз." %}</p>
+{% endif %}
+<section>
+  <h2>{% translate "Хат жазғанда" %}</h2>
+  <ul class="mt-3 list-disc space-y-1.5 pl-5">
+    <li>{% translate "қатені хабарласаңыз — қай бетте болғанын және не істегеніңізді жазыңыз (скриншот болса, тіпті жақсы);" %}</li>
+    <li>{% translate "карточка туралы — оның атауын немесе тапсырма кодын көрсетіңіз;" %}</li>
+    <li>{% translate "оқушылардың аттары мен нәтижелерін хатқа қоспаңыз." %}</li>
+  </ul>
+</section>
+{% endblock %}

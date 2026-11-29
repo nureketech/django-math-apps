@@ -1,0 +1,10 @@
+{% load i18n ui %}{# Платформаның мүмкіндіктері: басты бет пен «Платформа туралы» бетінде #}
+<div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+  {% for f in features %}
+  <article class="panel p-5 transition duration-300 hover:-translate-y-1 hover:shadow-md">
+    <span class="grid size-11 place-items-center rounded-2xl {{ f.color }}">{% icon f.icon "size-6" %}</span>
+    <h3 class="mt-4 text-lg font-bold text-slate-900">{{ f.title }}</h3>
+    <p class="mt-1.5 text-sm leading-relaxed text-slate-600">{{ f.text }}</p>
+  </article>
+  {% endfor %}
+</div>
