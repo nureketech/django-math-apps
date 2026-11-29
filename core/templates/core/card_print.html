@@ -1,0 +1,142 @@
+{% load static i18n ui %}<!DOCTYPE html>
+<html lang="{{ card.language|default:'kk' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ card.title }} — {% translate "басып шығару" %} · ТүсінМат</title>
+  <link rel="icon" href="{% static 'core/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'vendor/inter/inter.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
+  <link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+  <link rel="stylesheet" href="{% static 'vendor/jsxgraph/jsxgraph.css' %}">
+  <script defer src="{% static 'core/app.js' %}"></script>
+  <script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+  <script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+  <script defer src="{% static 'vendor/jsxgraph/jsxgraphcore.js' %}"></script>
+  <script defer src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
+  {% if c.see.visual.type == "solid_3d" %}<script defer src="{% static 'vendor/three/three.min.js' %}"></script>{% endif %}
+  <script defer src="{% static 'vendor/alpine/alpine.min.js' %}"></script>
+</head>
+<body class="print-page">
+
+  {# Экрандағы баптаулар (қағазға шықпайды) #}
+  <form method="get" class="print-toolbar" x-data>
+    <div class="mx-auto flex max-w-[210mm] flex-wrap items-center gap-x-4 gap-y-2">
+      <a href="{% if is_own %}{% url 'card_detail' card.pk %}{% else %}{% url 'library_detail' card.pk %}{% endif %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900">{% icon "arrow-left" "size-4" %}{% translate "Карточкаға оралу" %}</a>
+      <label class="flex items-center gap-2 text-sm text-slate-700">
+        {% icon "qr-code" "size-5 text-slate-400" %}
+        {% if assignments %}
+        <select name="a" class="input min-h-9 py-1 text-sm" @change="$el.form.submit()" aria-label="{% translate 'QR-код қай тапсырмаға' %}">
+          {% for a in assignments %}<option value="{{ a.pk }}" {% if selected and a.pk == selected.pk %}selected{% endif %}>{{ a.code }} · {{ a.class_label }} · {{ a.get_mode_display }}{% if not a.is_open %} ({% translate "жабық" %}){% endif %}</option>{% endfor %}
+          <option value="0" {% if not selected %}selected{% endif %}>{% translate "QR-кодсыз" %}</option>
+        </select>
+        {% else %}
+        <span>{% translate "QR-код жоқ:" %} {% if is_own and card.is_approved %}<a class="font-semibold text-indigo-700 underline" href="{% url 'card_share' card.pk %}">{% translate "алдымен сыныпқа беріңіз" %}</a>{% else %}{% translate "карточканы сыныпқа берген соң шығады" %}{% endif %}</span>
+        {% endif %}
+      </label>
+      <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="solution" value="0" class="size-4 accent-indigo-600" {% if not show_solution %}checked{% endif %} @change="$el.form.submit()">{% translate "Шешімді жасыру (оқушы өзі шығарады)" %}</label>
+      <label class="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="answers" value="1" class="size-4 accent-indigo-600" {% if show_answers %}checked{% endif %} @change="$el.form.submit()">{% translate "Жауап кілтін қосу (мұғалімге)" %}</label>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary" x-data="sheetPdf('{{ pdf_filename|escapejs }}')" data-libs='["{% static 'vendor/html-to-image/html-to-image.js' %}", "{% static 'vendor/jspdf/jspdf.umd.min.js' %}"]' @click="download()" :disabled="busy" :aria-busy="busy.toString()">
+          <span x-show="!busy">{% icon "arrow-down-tray" %}</span>
+          <span x-show="busy" x-cloak class="inline-block size-5 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600" aria-hidden="true"></span>
+          <span x-text="busy ? '{% translate "PDF дайындалуда…" %}' : '{% translate "Жүктеу (PDF)" %}'">{% translate "Жүктеу (PDF)" %}</span>
+        </button>
+        <button type="button" class="btn btn-primary" onclick="window.print()">{% icon "printer" %}{% translate "Басып шығару / PDF" %}</button>
+      </div>
+    </div>
+    <p class="mx-auto mt-1 max-w-[210mm] text-xs text-slate-500">{% translate "«Жүктеу (PDF)» файлды бірден сақтайды. «Басып шығару» терезесінде де «PDF ретінде сақтау» бар: онда мәтін таңдалатын болады, түсті сызба үшін «Фон суреттері» (Background graphics) белгісін қойыңыз." %}{% if not card.is_approved %} <b class="text-amber-700">{% translate "Карточка әлі бекітілмеген." %}</b>{% endif %}</p>
+  </form>
+
+  <main class="print-sheet" data-math>
+    <header class="sheet-header">
+      <div class="min-w-0 flex-1">
+        <p class="sheet-brand"><span class="sheet-logo">{% icon "light-bulb" "size-3.5" %}</span>ТүсінМат · {% translate "Түсін – Көр – Тексер" %}</p>
+        <h1 class="sheet-title">{{ card.title }}</h1>
+        <p class="sheet-meta">{{ card.grade }}-{% translate "сынып" %} · {{ card.get_section_display }}{% if card.topic %} · {{ card.topic }}{% endif %}</p>
+        <div class="sheet-fields">
+          <span>{% translate "Аты-жөні:" %} <i></i></span>
+          <span>{% translate "Сынып:" %} <i></i></span>
+          <span>{% translate "Күні:" %} <i></i></span>
+        </div>
+      </div>
+      {% if qr %}
+      <div class="sheet-qr">
+        <div class="sheet-qr-code">{{ qr }}</div>
+        <p>{% translate "Код:" %} <b>{{ selected.code }}</b></p>
+        <p class="sheet-tiny">{% translate "Телефонмен сканерлеп, тестті тапсырыңыз" %}</p>
+      </div>
+      {% endif %}
+    </header>
+
+    <section class="sheet-box">
+      <h2 class="sheet-h2">{% translate "Есеп" %}</h2>
+      <div class="sheet-problem">
+        <p class="whitespace-pre-line">{{ card.source_text }}</p>
+        {% if card.image %}<img src="{{ card.image.url }}" alt="{% translate 'Есептің суреті' %}" class="sheet-problem-img">{% endif %}
+      </div>
+    </section>
+
+    <div class="sheet-grid">
+      <section class="sheet-box sheet-understand">
+        <h2 class="sheet-h2"><span class="sheet-badge bg-sky-500">{% icon "light-bulb" "size-3.5" %}</span>{% translate "Түсін" %}</h2>
+        {% if show_solution %}
+          <ol class="sheet-steps">
+            {% for step in c.understand.steps %}
+            <li><span class="sheet-num">{{ forloop.counter }}</span><div><p>{{ step.text }}</p>{% if step.why %}<p class="sheet-why"><b>{% translate "Неге?" %}</b> {{ step.why }}</p>{% endif %}</div></li>
+            {% endfor %}
+          </ol>
+          <p class="sheet-answer"><b>{% translate "Жауабы:" %}</b> {{ c.understand.final_answer }}</p>
+          {% if c.understand.common_mistakes %}
+          <p class="sheet-mistakes"><b>{% translate "Жиі кездесетін қателер:" %}</b> {% for m in c.understand.common_mistakes %}{{ m }}{% if not forloop.last %}; {% endif %}{% endfor %}</p>
+          {% endif %}
+        {% else %}
+          <p class="sheet-why">{% translate "Шешімді қадам-қадаммен жазыңыз:" %}</p>
+          <div class="sheet-lines" aria-hidden="true">{% for i in "123456" %}<i></i>{% endfor %}</div>
+          <p class="sheet-answer"><b>{% translate "Жауабы:" %}</b> <i class="sheet-blank"></i></p>
+        {% endif %}
+      </section>
+
+      <section class="sheet-box sheet-see">
+        <h2 class="sheet-h2"><span class="sheet-badge bg-violet-500">{% icon "eye" "size-3.5" %}</span>{% translate "Көр" %}</h2>
+        {% for ex in c.see.life_examples %}<p class="sheet-example"><b>{{ ex.title }}.</b> {{ ex.text }}</p>{% endfor %}
+        {% if c.see.visual and c.see.visual.type != "none" %}
+          <div class="sheet-visual">{% include "core/partials/visual.html" with visual=c.see.visual %}</div>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="sheet-box sheet-test">
+      <h2 class="sheet-h2"><span class="sheet-badge bg-emerald-500">{% icon "check-badge" "size-3.5" %}</span>{% translate "Тексер" %} <span class="sheet-hint">{% translate "дұрыс жауапты дөңгелектеңіз" %}</span></h2>
+      <ol class="sheet-questions">
+        {% for q in c.test %}
+        <li>
+          <p><b>{{ forloop.counter }}.</b> <span class="sheet-level">{{ q.level }}</span> {{ q.question }}</p>
+          <div class="sheet-options">{% for opt in q.options %}<span><span class="sheet-circle">{{ forloop.counter0|letter }}</span>{{ opt }}</span>{% endfor %}</div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <footer class="sheet-footer">
+      <span>{% translate "ЖИ көмегімен жасалды" %}{% if card.is_approved %}, {% translate "мұғалім тексерді:" %} {{ card.author|display_name }}{% endif %}</span>
+      {% if qr_url %}<span>{{ qr_url }}</span>{% endif %}
+    </footer>
+
+    {% if show_answers %}
+    <section class="sheet-answers">
+      <h2 class="sheet-h2">{% translate "Жауап кілті (мұғалімге)" %} — {{ card.title }}</h2>
+      <p class="sheet-answer"><b>{% translate "Есептің жауабы:" %}</b> {{ c.understand.final_answer }}</p>
+      <table class="sheet-key">
+        <thead><tr><th>№</th><th>{% translate "Деңгей" %}</th><th>{% translate "Жауап" %}</th><th>{% translate "Түсіндірме" %}</th></tr></thead>
+        <tbody>
+          {% for q in c.test %}
+          <tr><td>{{ forloop.counter }}</td><td>{{ q.level }}</td><td><b>{{ q.correct_index|letter }})</b> {{ q.options|index:q.correct_index }}</td><td>{{ q.explanation }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

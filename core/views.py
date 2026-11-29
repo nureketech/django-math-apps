@@ -294,6 +294,47 @@ def card_delete(request, pk):
 
 
 @login_required
+def card_print(request, pk):
+    """Басып шығаруға арналған A4 парақ: есеп, Түсін, Көр, Тексер, QR-код (браузерде «PDF ретінде сақтау»).
+
+    Өз карточкасы немесе кітапханадағы карточка. QR-код — мұғалімнің осы карточкаға берген тапсырмасы
+    (?a=<id>; әдепкіде ең соңғы ашық тапсырма; ?a=0 — QR-сыз). ?answers=1 — соңында жауап кілті,
+    ?solution=0 — шешімнің орнына бос жол (оқушы өзі шығарады).
+    """
+    card = visible_card(request, pk)
+    assignments = list(Assignment.objects.filter(card=card, teacher=request.user))
+    choice = request.GET.get("a", "")
+    if choice == "0":
+        selected = None
+    elif choice.isdigit():
+        selected = next((a for a in assignments if a.pk == int(choice)), None)
+    else:
+        selected = next((a for a in assignments if a.is_open), None)
+    show_answers = request.GET.get("answers") == "1"
+    show_solution = request.GET.get("solution", "1") != "0"
+    qr_url = student_url(request, selected) if selected else ""
+    # «Жүктеу (PDF)» файлының аты: карточка атауы (файл атауына жарамсыз таңбаларсыз)
+    pdf_name = re.sub(r'[\\/:*?"<>|\s]+', " ", card.title).strip()[:80] or "tusinmat"
+    if show_answers:
+        pdf_name += " (жауап кілті)"
+    return render(
+        request,
+        "core/card_print.html",
+        card_context(
+            card,
+            assignments=assignments,
+            selected=selected,
+            qr=qr_svg(qr_url) if selected else None,
+            qr_url=qr_url,
+            show_answers=show_answers,
+            show_solution=show_solution,
+            is_own=card.author_id == request.user.id,
+            pdf_filename=f"{pdf_name}.pdf",
+        ),
+    )
+
+
+@login_required
 @require_POST
 def card_image(request, pk):
     """Есептің суретін қосу, ауыстыру немесе өшіру. Бекітілген карточка қайта «жоба» болады."""

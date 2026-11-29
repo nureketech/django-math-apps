@@ -181,3 +181,325 @@ html.projector .solid-label-size {
     scroll-behavior: auto !important;
   }
 }
+
+/* ------------------------------------------------------------------ Басып шығару (A4) — /cards/<id>/print/
+   Экранда A4 парақ сияқты көрінеді; басып шығарғанда құралдар тақтасы жасырылып, парақ 12 мм жиекпен шығады.
+   Парақтың ені экранда да, қағазда да 186 мм — сызбалар мен 3D белгілер орнынан жылжымайды. */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+.print-page {
+  min-height: 100vh;
+  background: #e2e8f0;
+  color: #0f172a;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 16px;
+  background: rgb(255 255 255 / 0.95);
+  border-bottom: 1px solid #cbd5e1;
+  backdrop-filter: blur(6px);
+}
+.print-sheet {
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 16px auto 40px;
+  padding: 12mm;
+  background: #fff;
+  box-shadow: 0 10px 30px rgb(15 23 42 / 0.18);
+  font-size: 10pt;
+  line-height: 1.38;
+}
+.sheet-header {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 2px solid #4f46e5;
+}
+.sheet-header > div:first-child {
+  display: flex;
+  flex-direction: column;
+}
+.sheet-header .sheet-fields {
+  margin-top: auto;
+  padding-top: 5mm;
+}
+.sheet-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 8pt;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #4f46e5;
+}
+.sheet-logo {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: #4f46e5;
+  color: #fff;
+}
+.sheet-title {
+  margin-top: 2px;
+  font-size: 16pt;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.sheet-meta {
+  margin-top: 2px;
+  font-size: 9pt;
+  color: #475569;
+}
+.sheet-qr {
+  flex: none;
+  width: 30mm;
+  text-align: center;
+  font-size: 8.5pt;
+}
+.sheet-qr-code {
+  width: 26mm;
+  height: 26mm;
+  margin: 0 auto 2px;
+}
+.sheet-tiny {
+  font-size: 7pt;
+  line-height: 1.2;
+  color: #64748b;
+}
+.sheet-fields {
+  display: grid;
+  grid-template-columns: 2.2fr 1fr 1fr;
+  gap: 14px;
+  margin-top: 9mm;
+  font-size: 9.5pt;
+}
+.sheet-fields span {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sheet-fields i {
+  flex: 1;
+  border-bottom: 1px solid #94a3b8;
+}
+.sheet-box {
+  margin-top: 6px;
+  padding: 6px 9px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  break-inside: avoid;
+}
+.sheet-h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11pt;
+  font-weight: 800;
+}
+.sheet-badge {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #fff;
+}
+.sheet-hint {
+  margin-left: 4px;
+  font-size: 8pt;
+  font-weight: 500;
+  color: #64748b;
+}
+.sheet-problem {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sheet-problem > p {
+  flex: 1;
+}
+.sheet-problem-img {
+  flex: none;
+  max-width: 62mm;
+  max-height: 40mm;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.sheet-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  align-items: start;
+}
+.sheet-steps {
+  display: grid;
+  gap: 3px;
+}
+.sheet-steps li {
+  display: flex;
+  gap: 6px;
+}
+.sheet-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  font-size: 8pt;
+  font-weight: 700;
+  color: #0369a1;
+}
+.sheet-why {
+  font-size: 8.5pt;
+  color: #475569;
+}
+.sheet-answer {
+  margin-top: 5px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #f0f9ff;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.sheet-blank {
+  flex: 1;
+  min-height: 1.2em;
+  border-bottom: 1px solid #94a3b8;
+}
+.sheet-mistakes {
+  margin-top: 4px;
+  font-size: 8.5pt;
+  color: #9f1239;
+}
+.sheet-lines i {
+  display: block;
+  height: 7mm;
+  border-bottom: 1px dashed #cbd5e1;
+}
+.sheet-example {
+  margin-bottom: 3px;
+  font-size: 9pt;
+}
+.sheet-visual figure {
+  padding: 4px;
+  border-radius: 6px;
+}
+.sheet-visual .visual-controls {
+  display: none !important;
+}
+.sheet-visual .jxgbox,
+.sheet-visual .chart-box {
+  height: 56mm !important;
+}
+.sheet-visual .solid-stage {
+  height: 62mm !important;
+  border-radius: 6px;
+}
+.sheet-visual figcaption {
+  margin-top: 2px;
+  font-size: 8pt;
+}
+.sheet-questions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+}
+.sheet-questions li {
+  break-inside: avoid;
+}
+.sheet-level {
+  display: inline-block;
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-align: center;
+  color: #475569;
+}
+.sheet-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 10px;
+  margin-top: 2px;
+  font-size: 9.5pt;
+}
+.sheet-options > span {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+}
+.sheet-circle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #64748b;
+  border-radius: 999px;
+  font-size: 7.5pt;
+  font-weight: 700;
+}
+.sheet-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 7.5pt;
+  color: #94a3b8;
+}
+.sheet-answers {
+  break-before: page;
+  padding-top: 4px;
+}
+.sheet-key {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 9pt;
+}
+.sheet-key th,
+.sheet-key td {
+  padding: 3px 6px;
+  border: 1px solid #cbd5e1;
+  text-align: left;
+  vertical-align: top;
+}
+.sheet-key th {
+  background: #f1f5f9;
+}
+@media print {
+  .print-page {
+    background: #fff;
+  }
+  .print-toolbar {
+    display: none !important;
+  }
+  .print-sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+  .sheet-answers {
+    margin-top: 0;
+  }
+}

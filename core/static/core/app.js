@@ -439,10 +439,20 @@
           var self = this;
           var xr = d.x_range, yr = d.y_range;
           var px = (xr[1] - xr[0]) * 0.08, py = (yr[1] - yr[0]) * 0.1;
-          var b = makeBoard(this.$refs.board, [xr[0] - px, yr[1] + py, xr[1] + px, yr[0] - py], {
+          // Сол жақта y осінің сандарына орын қалсын (тар сызбада, мысалы басып шығару парағында, қиылмауы үшін)
+          var digits = Math.max(String(Math.round(Math.abs(yr[0]))).length + (yr[0] < 0 ? 1 : 0), String(Math.round(Math.abs(yr[1]))).length);
+          var labelPx = digits * 8 + 14, boardW = this.$refs.board.clientWidth || 600;
+          var pxLeft = Math.max(px, (labelPx * (xr[1] - xr[0] + px)) / Math.max(boardW - labelPx, 100));
+          // Сол жақ жиекке түскен бөлгіштерге (мысалы, «−2 км») жазу қойылмайды
+          var xTickText = function (tick, zero, value) {
+            var v = typeof value === "number" ? value : tick.usrCoords[1];
+            if (xr[0] >= 0 && v < xr[0] - 1e-9) return "";
+            return String(Math.round(v * 1000) / 1000).replace("-", "−");
+          };
+          var b = makeBoard(this.$refs.board, [xr[0] - pxLeft, yr[1] + py, xr[1] + px, yr[0] - py], {
             axis: true,
             defaultAxes: {
-              x: { name: d.x_label || "x", withLabel: true, label: { position: "rt", offset: [-8, 14], anchorX: "right" }, strokeColor: COLORS.slate, ticks: { strokeColor: COLORS.grid, label: { fontSize: 12, strokeColor: COLORS.slate } } },
+              x: { name: d.x_label || "x", withLabel: true, label: { position: "rt", offset: [-8, 14], anchorX: "right" }, strokeColor: COLORS.slate, ticks: { strokeColor: COLORS.grid, label: { fontSize: 12, strokeColor: COLORS.slate }, generateLabelText: xTickText } },
               y: { name: d.y_label || "y", withLabel: true, label: { position: "rt", offset: [8, -6] }, strokeColor: COLORS.slate, ticks: { strokeColor: COLORS.grid, label: { fontSize: 12, strokeColor: COLORS.slate } } },
             },
           });
@@ -1088,8 +1098,10 @@
           var T = window.THREE;
           var self = this;
           var renderer;
+          // Басып шығару парағында WebGL суреті сақталуы керек (әйтпесе қағазға бос шығады)
+          var printMode = !!this.$el.closest(".print-sheet");
           try {
-            renderer = new T.WebGLRenderer({ canvas: this.$refs.canvas, antialias: true, alpha: true });
+            renderer = new T.WebGLRenderer({ canvas: this.$refs.canvas, antialias: true, alpha: true, preserveDrawingBuffer: printMode });
           } catch (e) {
             this.failed = true;
             return;
@@ -1192,7 +1204,7 @@
             renderer: renderer, scene: scene, camera: camera, model: model, lines: lines, labels: labels,
             lineMats: lineMats, lineMeshes: lineMeshes, target: model.center.clone(),
             theta: VIEWS.space.theta, phi: VIEWS.space.phi, radius: model.size * 4.4,
-            dirty: true, frame: 0, pointers: {}, pinch: 0, faceMat: faceMat, dotGeo: dotGeo,
+            dirty: true, frame: 0, pointers: {}, pinch: 0, faceMat: faceMat, dotGeo: dotGeo, printMode: printMode,
           };
 
           this.bindControls();
@@ -1307,6 +1319,21 @@
           if (ctx.dirty) { this.rebuildLines(); ctx.dirty = false; }
           ctx.renderer.render(ctx.scene, ctx.camera);
           this.placeLabels();
+          if (ctx.printMode) this.snapshot();
+        },
+        /* Басып шығаруға: канвасты суретке (img) ауыстыру — кез келген браузер қағазға дұрыс шығарады */
+        snapshot: function () {
+          var canvas = this.$refs.canvas;
+          if (!canvas.width || !canvas.height) return;
+          var img = this.$refs.stage.querySelector("img.solid-snapshot");
+          if (!img) {
+            img = document.createElement("img");
+            img.className = "solid-snapshot block h-full w-full";
+            img.alt = "";
+            canvas.parentNode.insertBefore(img, canvas);
+            canvas.style.display = "none";
+          }
+          img.src = canvas.toDataURL("image/png");
         },
         requestRender: function () {
           var self = this;
@@ -1416,6 +1443,8 @@
             self.zoomBy(Math.exp(e.deltaY * 0.0012));
           }, { passive: false });
           el.addEventListener("dblclick", function () { self.setView("space"); });
+          // Пернелер JS арқылы (Alpine-ның @keydown атрибуты PDF-ке айналдыруды бұзады — XML-де жарамсыз)
+          this.$refs.stage.addEventListener("keydown", function (e) { self.key(e); });
         },
         key: function (e) {
           if (!ctx) return;
@@ -1433,6 +1462,119 @@
           ctx.renderer.dispose();
           ctx.renderer.forceContextLoss();
           ctx = null;
+        },
+      };
+    });
+  });
+
+  /* ---------------------------------------------------------- Басып шығару парағын PDF ретінде жүктеу
+     html-to-image парақты суретке айналдырады, jsPDF оны A4 беттерге орналастырады. Кітапханалар тек
+     «Жүктеу» басылғанда жүктеледі. Негізгі парақ — бірінші бет(тер), жауап кілті — жаңа беттен. */
+  var scriptPromises = {};
+  function loadScript(src) {
+    if (!scriptPromises[src]) {
+      scriptPromises[src] = new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = function () { delete scriptPromises[src]; reject(new Error("Жүктелмеді: " + src)); };
+        document.head.appendChild(s);
+      });
+    }
+    return scriptPromises[src];
+  }
+
+  var A4_W = 210, A4_H = 297, A4_MARGIN = 12;
+
+  /* Суретке керек емес түйіндер: скрипттер және жасырын басқару элементтері. Соңғыларында Alpine-ның
+     @click, :class атрибуттары бар — html-to-image парақты XML ретінде жинағанда олар суретті бұзады. */
+  function keepForPdf(node) {
+    if (node.nodeType !== 1) return true;
+    if (node.tagName === "SCRIPT" || node.tagName === "NOSCRIPT") return false;
+    if (node.classList.contains("visual-controls")) return false;
+    for (var i = 0; i < node.attributes.length; i++) {
+      var name = node.attributes[i].name;
+      if (name.charAt(0) === "@" || name.charAt(0) === ":") return false;
+    }
+    return true;
+  }
+
+  /* Бет шекарасына жақын ақ жолды іздейміз — мәтін жолы ортасынан кесілмеуі үшін */
+  function whiteRowAbove(canvas, bottom, searchPx) {
+    var top = Math.max(0, bottom - searchPx);
+    var data = canvas.getContext("2d").getImageData(0, top, canvas.width, bottom - top).data;
+    for (var row = bottom - top - 1; row >= 0; row--) {
+      var white = true;
+      for (var i = row * canvas.width * 4, end = i + canvas.width * 4; i < end; i += 16) {
+        if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) { white = false; break; }
+      }
+      if (white) return top + row;
+    }
+    return bottom;
+  }
+
+  /* Суретті A4 беттерге бөліп қою. x, width — мм; firstTop/nextTop — беттің жоғарғы жиегі (мм) */
+  function addCanvasPages(pdf, canvas, x, widthMm, firstTop, nextTop, newPageFirst) {
+    var pxPerMm = canvas.width / widthMm;
+    var y = 0, page = 0;
+    while (canvas.height - y > pxPerMm * 2) {
+      var topMm = page === 0 ? firstTop : nextTop;
+      var room = Math.floor((A4_H - topMm - (page === 0 && firstTop === 0 ? 0 : A4_MARGIN)) * pxPerMm);
+      var h = Math.min(room, canvas.height - y);
+      if (y + h < canvas.height) h = whiteRowAbove(canvas, y + h, Math.round(30 * pxPerMm)) - y || h;
+      var part = document.createElement("canvas");
+      part.width = canvas.width;
+      part.height = h;
+      part.getContext("2d").drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+      if (page > 0 || newPageFirst) pdf.addPage();
+      pdf.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", x, topMm, widthMm, h / pxPerMm, undefined, "FAST");
+      y += h;
+      page += 1;
+    }
+  }
+
+  async function sheetToPdf(sheet, libs) {
+    await Promise.all(libs.map(loadScript));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    var h2i = window.htmlToImage;
+    var pdf = new window.jspdf.jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+    var base = { pixelRatio: 2, backgroundColor: "#ffffff" };
+    // Парақтың өз жиегі (padding 12 мм) бар, сондықтан бірінші бет жиексіз қойылады.
+    // Жауап кілті бөлек беттен басталады: негізгі парақты суретке алғанда оны уақытша жасырамыз
+    // (әйтпесе сурет биіктігіне оның орны да кіріп, бос бет шығады).
+    var answers = sheet.querySelector(".sheet-answers");
+    var main;
+    if (answers) answers.style.display = "none";
+    try {
+      main = await h2i.toCanvas(sheet, Object.assign({}, base, { style: { margin: "0", boxShadow: "none" }, filter: keepForPdf }));
+    } finally {
+      if (answers) answers.style.display = "";
+    }
+    addCanvasPages(pdf, main, 0, A4_W, 0, A4_MARGIN, false);
+    if (answers) {
+      var key = await h2i.toCanvas(answers, Object.assign({}, base, { style: { paddingTop: "0" } }, { filter: keepForPdf }));
+      addCanvasPages(pdf, key, A4_MARGIN, A4_W - 2 * A4_MARGIN, A4_MARGIN, A4_MARGIN, true);
+    }
+    return pdf;
+  }
+  window.sheetToPdf = function (libs) { return sheetToPdf(document.querySelector(".print-sheet"), libs); };
+
+  document.addEventListener("alpine:init", function () {
+    Alpine.data("sheetPdf", function (filename) {
+      return {
+        busy: false,
+        download: async function () {
+          if (this.busy) return;
+          this.busy = true;
+          try {
+            var pdf = await window.sheetToPdf(JSON.parse(this.$el.dataset.libs));
+            pdf.save(filename);
+          } catch (e) {
+            console.error(e);
+            alert("PDF жасау мүмкін болмады. «Басып шығару / PDF» батырмасын қолданып, «PDF ретінде сақтау» таңдаңыз.");
+          } finally {
+            this.busy = false;
+          }
         },
       };
     });

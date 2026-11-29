@@ -32,6 +32,7 @@
       <span class="grid size-9 place-items-center rounded-full bg-indigo-100 font-bold text-indigo-700">{{ card.author|display_name|slice:":1" }}</span>
       <div class="text-sm"><p class="font-semibold text-slate-800">{{ card.author|display_name }}</p>{% if card.author.profile %}<p class="text-slate-500">{{ card.author.profile.school }}, {{ card.author.profile.city }}</p>{% endif %}</div>
     </div>
+    <a href="{% url 'card_print' card.pk %}" target="_blank" rel="noopener" class="btn btn-secondary">{% icon "printer" %}{% translate "Басып шығару" %}</a>
     {% if is_own %}
       <a href="{% url 'card_detail' card.pk %}" class="btn btn-secondary">{% icon "pencil-square" %}{% translate "Өз карточкаңызды ашу" %}</a>
     {% else %}

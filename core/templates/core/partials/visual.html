@@ -3,7 +3,7 @@
     <div x-data="functionGraph">
       {{ visual|json_script }}
       <div x-ref="board" class="jxgbox h-72 w-full sm:h-96" role="img" aria-label="{{ visual.caption }}"></div>
-      <div class="mt-4 rounded-xl bg-violet-50/70 p-3 sm:p-4">
+      <div class="visual-controls mt-4 rounded-xl bg-violet-50/70 p-3 sm:p-4">
         <label class="flex items-center gap-3">
           <span class="text-sm font-semibold whitespace-nowrap text-slate-600">x <span x-text="xUnit ? '(' + xUnit + ')' : ''"></span></span>
           <input type="range" class="h-2 w-full cursor-pointer accent-violet-600" :min="min" :max="max" :step="step" x-model.number="x" aria-label="{% translate 'x мәнін өзгерту' %}">
@@ -19,7 +19,7 @@
     <div x-data="geometryBoard">
       {{ visual|json_script }}
       <div x-ref="board" class="jxgbox h-80 w-full sm:h-96" role="img" aria-label="{{ visual.caption }}"></div>
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="visual-controls mt-3 flex flex-wrap items-center justify-between gap-2">
         <p class="flex items-center gap-2 text-sm text-slate-500">{% icon "cursor-arrow-rays" "size-5" %}{% translate "Нүктелерді тінтуірмен немесе саусақпен сүйреп көріңіз" %}</p>
         <button type="button" class="btn btn-ghost min-h-10 text-sm" x-show="moved" x-cloak @click="reset()">{% icon "arrow-path" "size-4" %}{% translate "Бастапқы күйі" %}</button>
       </div>
@@ -33,12 +33,12 @@
     <div x-data="solid3d">
       {{ visual|json_script }}
       <div x-ref="stage" class="solid-stage relative h-80 w-full overflow-hidden rounded-xl bg-gradient-to-b from-violet-50 to-white ring-1 ring-violet-100 outline-none focus-visible:ring-4 focus-visible:ring-violet-200 sm:h-[26rem]"
-           tabindex="0" role="img" aria-label="{{ visual.caption }} — {% translate '3D модель: көрсеткі пернелерімен айналдырыңыз' %}" @keydown="key($event)">
+           tabindex="0" role="img" aria-label="{{ visual.caption }} — {% translate '3D модель: көрсеткі пернелерімен айналдырыңыз' %}">
         <canvas x-ref="canvas" class="block h-full w-full cursor-grab touch-none select-none"></canvas>
         <div x-ref="labels" class="pointer-events-none absolute inset-0" aria-hidden="true"></div>
         <p x-show="failed" x-cloak class="absolute inset-0 grid place-items-center p-6 text-center text-slate-600">{% translate "Бұл құрылғы 3D модельді көрсете алмайды (WebGL қолжетімсіз)." %}</p>
       </div>
-      <div class="mt-3 flex flex-wrap items-center gap-2">
+      <div class="visual-controls mt-3 flex flex-wrap items-center gap-2">
         <div class="flex flex-wrap gap-1 rounded-xl bg-violet-50 p-1 ring-1 ring-violet-100" role="group" aria-label="{% translate 'Көрініс' %}">
           <button type="button" class="solid-view" :class="view === 'space' && 'is-active'" :aria-pressed="(view === 'space').toString()" @click="setView('space')">{% translate "Кеңістікте" %}</button>
           <button type="button" class="solid-view" :class="view === 'front' && 'is-active'" :aria-pressed="(view === 'front').toString()" @click="setView('front')">{% translate "Алдынан" %}</button>
@@ -50,12 +50,12 @@
           <span x-text="rotating ? '{% translate "Тоқтату" %}' : '{% translate "Айналдыру" %}'"></span>
         </button>
       </div>
-      <p class="mt-2 flex items-start gap-2 text-sm text-slate-500">{% icon "cursor-arrow-rays" "size-5 shrink-0" %}{% translate "Фигураны тінтуірмен немесе саусақпен сүйреп айналдырыңыз, дөңгелекпен немесе екі саусақпен үлкейтіңіз. Көрінбейтін қырлар — пунктир." %}</p>
+      <p class="visual-controls mt-2 flex items-start gap-2 text-sm text-slate-500">{% icon "cursor-arrow-rays" "size-5 shrink-0" %}{% translate "Фигураны тінтуірмен немесе саусақпен сүйреп айналдырыңыз, дөңгелекпен немесе екі саусақпен үлкейтіңіз. Көрінбейтін қырлар — пунктир." %}</p>
     </div>
   {% elif visual.type == "bar_chart" %}
     <div x-data="barChart">
       {{ visual|json_script }}
-      <div class="relative h-72 w-full sm:h-80"><canvas x-ref="canvas" role="img" aria-label="{{ visual.caption }}"></canvas></div>
+      <div class="chart-box relative h-72 w-full sm:h-80"><canvas x-ref="canvas" role="img" aria-label="{{ visual.caption }}"></canvas></div>
     </div>
   {% endif %}
   {% if visual.caption %}<figcaption class="mt-3 text-center text-slate-600">{{ visual.caption }}</figcaption>{% endif %}
