@@ -1579,4 +1579,181 @@
       };
     });
   });
+
+  /* ---------------------------------------------------------- Тірі викторина
+     Мұғалімнің проекторы (liveHost) және оқушының телефоны (livePlayer). WebSocket жоқ: екеуі де
+     серверден күйді 1–1,5 с сайын сұрайды. Дұрыс жауап сервер «reveal» күйіне өткенде ғана келеді. */
+  var LIVE_COLORS = ["bg-sky-500", "bg-violet-500", "bg-amber-500", "bg-emerald-500"];
+  var LIVE_LEVELS = { A: "А деңгей · базалық", B: "В деңгей · орта", C: "С деңгей · жоғары" };
+
+  function liveCsrf() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.content : "";
+  }
+  function livePost(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": liveCsrf() },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { d.__status = r.status; return d; });
+    });
+  }
+  function fmtPoints(v) {
+    return Number(v || 0).toLocaleString("ru-RU");
+  }
+  function burstConfetti() {
+    if (!window.confetti || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    window.confetti({ particleCount: 140, spread: 80, origin: { y: 0.6 } });
+    setTimeout(function () { window.confetti({ particleCount: 90, spread: 120, origin: { y: 0.4 } }); }, 400);
+  }
+
+  document.addEventListener("alpine:init", function () {
+    Alpine.data("liveHost", function () {
+      return {
+        s: {},
+        busy: false,
+        error: "",
+        clock: 0,
+        COLORS: LIVE_COLORS,
+        fmtPoints: fmtPoints,
+        init: function () {
+          var self = this;
+          this.stateUrl = this.$el.dataset.stateUrl;
+          this.controlUrl = this.$el.dataset.controlUrl;
+          this.autoRevealed = {};
+          this.apply(readJson(this.$el) || {});
+          this.poll();
+          setInterval(function () {
+            if (self.s.state === "question") self.clock = Math.floor(self.baseElapsed + (Date.now() - self.receivedAt) / 1000);
+          }, 250);
+          // Пульт/пернетақта: бос орын, →, Enter, PageDown — келесі қадам
+          window.addEventListener("keydown", function (e) {
+            var tag = e.target.tagName;
+            if ((tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") && e.key !== "ArrowRight" && e.key !== "PageDown") return;
+            if (e.key === " " || e.key === "ArrowRight" || e.key === "Enter" || e.key === "PageDown") {
+              e.preventDefault();
+              self.primary();
+            }
+          });
+        },
+        poll: function () {
+          var self = this;
+          fetch(this.stateUrl, { cache: "no-store", credentials: "same-origin" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (d) { if (d) { self.apply(d); self.error = ""; } })
+            .catch(function () { self.error = "Байланыс үзілді, қайта қосылуда…"; })
+            .finally(function () { setTimeout(function () { self.poll(); }, 1200); });
+        },
+        apply: function (d) {
+          var finishedNow = d.state === "finished" && this.s.state && this.s.state !== "finished";
+          this.s = d;
+          this.baseElapsed = d.elapsed || 0;
+          this.receivedAt = Date.now();
+          if (d.state === "question") this.clock = Math.floor(this.baseElapsed);
+          // Барлығы жауап берсе, жауап өзі ашылады
+          var key = d.index;
+          if (d.state === "question" && d.players > 0 && d.answered >= d.players && !this.autoRevealed[key]) {
+            this.autoRevealed[key] = true;
+            var self = this;
+            setTimeout(function () { if (self.s.state === "question" && self.s.index === key) self.act("reveal"); }, 900);
+          }
+          if (finishedNow) burstConfetti();
+        },
+        act: function (action) {
+          var self = this;
+          if (this.busy) return;
+          this.busy = true;
+          livePost(this.controlUrl, { action: action, state: this.s.state, index: this.s.index })
+            .then(function (d) {
+              if (d.__status >= 400) { self.error = d.error || "Қате шықты. Қайта көріңіз."; return; }
+              self.error = "";
+              self.apply(d);
+            })
+            .catch(function () { self.error = "Байланыс үзілді. Қайта көріңіз."; })
+            .finally(function () { self.busy = false; });
+        },
+        primary: function () {
+          var next = { lobby: "start", question: "reveal", reveal: "next" }[this.s.state];
+          if (next) this.act(next);
+        },
+        percent: function (i) {
+          var counts = this.s.counts || [];
+          var total = counts.reduce(function (a, b) { return a + b; }, 0);
+          return total ? Math.round((100 * (counts[i] || 0)) / total) : 0;
+        },
+        levelText: function (level) { return LIVE_LEVELS[level] || ""; },
+        fullscreen: function () {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {});
+        },
+      };
+    });
+
+    Alpine.data("livePlayer", function () {
+      return {
+        s: {},
+        sending: false,
+        error: "",
+        offline: false,
+        pending: null,
+        COLORS: LIVE_COLORS,
+        fmtPoints: fmtPoints,
+        init: function () {
+          var config = readJson(this.$el) || {};
+          this.stateUrl = config.state_url;
+          this.answerUrl = config.answer_url;
+          this.apply(config.state || {});
+          this.poll();
+        },
+        poll: function () {
+          var self = this;
+          if (this.s.state === "finished") return;
+          // Сұрақ ашық тұрғанда жиірек, басқа кезде сирегірек
+          var delay = this.s.state === "question" ? 1500 : 1800;
+          setTimeout(function () {
+            fetch(self.stateUrl, { cache: "no-store", credentials: "same-origin" })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (d) { self.offline = false; if (d) self.apply(d); })
+              .catch(function () { self.offline = true; })
+              .finally(function () { self.poll(); });
+          }, delay);
+        },
+        apply: function (d) {
+          var changed = d.state !== this.s.state || d.index !== this.s.index;
+          var finishedNow = d.state === "finished" && this.s.state && this.s.state !== "finished";
+          if (changed) { this.pending = null; this.error = ""; }
+          this.s = d;
+          if (finishedNow && d.rank && d.rank <= 3) burstConfetti();
+          if (d.state === "reveal" && changed && d.result && d.result.correct && navigator.vibrate) navigator.vibrate(60);
+        },
+        myChoice: function () {
+          return this.s.choice !== null && this.s.choice !== undefined ? this.s.choice : this.pending;
+        },
+        answered: function () {
+          var c = this.myChoice();
+          return c !== null && c !== undefined;
+        },
+        choose: function (i) {
+          var self = this;
+          if (this.s.state !== "question" || this.answered() || this.sending) return;
+          this.sending = true;
+          this.pending = i;
+          var index = this.s.index;
+          livePost(this.answerUrl, { q: index, choice: i })
+            .then(function (d) {
+              if (d.__status >= 400) {
+                self.error = d.error || "Жауап жіберілмеді.";
+                if (d.__status !== 409) self.pending = null;
+                return;
+              }
+              if (self.s.index === index) self.s.choice = i;
+            })
+            .catch(function () { self.pending = null; self.error = "Байланыс үзілді. Қайта басыңыз."; })
+            .finally(function () { self.sending = false; });
+        },
+      };
+    });
+  });
 })();

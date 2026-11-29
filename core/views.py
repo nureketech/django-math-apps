@@ -23,7 +23,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
 from qrcode.image.svg import SvgPathImage
 
-from . import ai, checker, forms, images
+from . import ai, checker, forms, images, live
 from .forms import CardCreateForm, RegisterForm
 from .models import Assignment, Attempt, Card, Report, SurveyResponse, TeacherProfile
 
@@ -649,6 +649,51 @@ def assignment_toggle(request, pk):
 # ======================================================================== Нәтижелер (F8)
 
 
+# ======================================================================== Тірі викторина (мұғалім)
+
+
+@login_required
+def live_host(request, pk):
+    """Проекторға арналған басқару экраны: күту бөлмесі → сұрақтар → үздіктер."""
+    assignment = own_assignment(request, pk)
+    if not assignment.is_live:
+        return redirect("assignment_detail", pk=assignment.pk)
+    url = student_url(request, assignment)
+    return render(
+        request,
+        "core/live_host.html",
+        {
+            "assignment": assignment,
+            "card": assignment.card,
+            "url": url,
+            "short_url": url.split("://", 1)[-1].rstrip("/"),
+            "qr": qr_svg(url),
+            "state": live.host_state(assignment),
+        },
+    )
+
+
+@login_required
+def live_host_state(request, pk):
+    assignment = own_assignment(request, pk)
+    return JsonResponse(live.host_state(assignment))
+
+
+@login_required
+@require_POST
+def live_control(request, pk):
+    assignment = own_assignment(request, pk)
+    if not assignment.is_live:
+        return JsonResponse({"error": "Бұл тапсырма тірі викторина емес."}, status=400)
+    try:
+        data = json.loads(request.body or b"{}")
+        action, from_state, from_index = str(data["action"]), str(data["state"]), int(data["index"])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Сұраныс дұрыс емес."}, status=400)
+    live.control(assignment, action, from_state, from_index)
+    return JsonResponse(live.host_state(assignment))
+
+
 def results_data(assignment):
     """Нәтижелер: әр оқушының баллы және әр сұрақ бойынша дұрыс жауап %."""
     questions = assignment.questions
@@ -860,6 +905,13 @@ def student_page(request, code):
     if blocked:
         return blocked
 
+    if assignment.is_live and attempt is None and assignment.live_state == Assignment.LiveState.FINISHED:
+        return render(
+            request,
+            "core/student_message.html",
+            {"title": "Викторина аяқталды", "message": "Бұл викторина аяқталып қойды. Келесі жолы ерте қосылыңыз!"},
+        )
+
     if attempt is None:
         form = forms.StudentNameForm(request.POST or None)
         if request.method == "POST":
@@ -875,6 +927,22 @@ def student_page(request, code):
                 remember_attempt(request, attempt)
                 return redirect("student_page", code=assignment.code)
         return render(request, "core/student_name.html", {"assignment": assignment, "card": card, "form": form})
+
+    if assignment.is_live:
+        return render(
+            request,
+            "core/student_live.html",
+            {
+                "assignment": assignment,
+                "card": card,
+                "attempt": attempt,
+                "live": {
+                    "state": live.player_state(assignment, attempt),
+                    "state_url": reverse("student_live_state", args=[assignment.code]),
+                    "answer_url": reverse("student_live_answer", args=[assignment.code]),
+                },
+            },
+        )
 
     questions = assignment.questions
     answers = list(attempt.answers or []) + [None] * max(0, len(questions) - len(attempt.answers or []))
@@ -910,6 +978,8 @@ def student_answer(request, code):
         return too_many(request, as_json=True)
     if not assignment.card.is_approved or not assignment.is_open:
         return JsonResponse({"error": "Тапсырма жабық."}, status=403)
+    if assignment.is_live:  # викторинада дұрыс жауап сұрақ жабылғанша айтылмайды (student_live_answer)
+        return JsonResponse({"error": "Викторинада жауап мұғалім ашқан сұраққа ғана беріледі."}, status=400)
     attempt = session_attempt(request, assignment)
     if attempt is None:
         return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
@@ -936,11 +1006,43 @@ def student_answer(request, code):
     return JsonResponse(answer_payload(questions[index], choice, assignment.mode))
 
 
+def student_live_state(request, code):
+    """Оқушының телефоны викторина күйін 1,5 с сайын сұрайды."""
+    assignment = student_assignment(code)
+    attempt = session_attempt(request, assignment)
+    if attempt is None or not assignment.is_live:
+        return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
+    if rate_limited(request, "live", 120):
+        return too_many(request, as_json=True)
+    return JsonResponse(live.player_state(assignment, attempt))
+
+
+@require_POST
+def student_live_answer(request, code):
+    assignment = student_assignment(code)
+    if rate_limited(request, "answer", 60):
+        return too_many(request, as_json=True)
+    if not assignment.is_live or not assignment.card.is_approved or not assignment.is_open:
+        return JsonResponse({"error": "Викторина жабық."}, status=403)
+    attempt = session_attempt(request, assignment)
+    if attempt is None:
+        return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        index, choice = int(data["q"]), int(data["choice"])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Жауап дұрыс жіберілмеді."}, status=400)
+    saved, error = live.record_answer(assignment, attempt, index, choice)
+    if not saved:
+        return JsonResponse({"error": error}, status=409)
+    return JsonResponse({"recorded": True})
+
+
 @require_POST
 def student_finish(request, code):
     assignment = student_assignment(code)
     attempt = session_attempt(request, assignment)
-    if attempt and not attempt.is_finished:
+    if attempt and not attempt.is_finished and not assignment.is_live:  # викторинаны мұғалім аяқтайды
         questions = assignment.questions
         answers = list(attempt.answers or [])
         attempt.score = sum(1 for i, q in enumerate(questions) if i < len(answers) and answers[i] == q.get("correct_index"))
@@ -990,6 +1092,7 @@ def student_result(request, assignment, attempt):
             "survey_form": forms.SurveyForm(),
             "survey_questions": SurveyResponse.QUESTIONS,
             "can_restart": assignment.mode == Assignment.Mode.PRACTICE and assignment.is_open,
+            "live_rank": live.rank_of(attempt, list(assignment.attempts.only("id", "points"))) if assignment.is_live else None,
         },
     )
 

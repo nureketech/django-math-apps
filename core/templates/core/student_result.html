@@ -28,6 +28,7 @@
       {% if attempt.percent >= 80 %}{% translate "Керемет!" %}{% elif attempt.percent >= 50 %}{% translate "Жақсы нәтиже!" %}{% else %}{% translate "Тағы жаттығайық!" %}{% endif %}
     </h1>
     <p class="mt-1 text-slate-600">{{ attempt.student_name }} · {{ card.title }}</p>
+    {% if live_rank %}<p class="mt-3 flex flex-wrap items-center justify-center gap-2"><span class="badge bg-amber-50 py-1.5 text-base text-amber-800 ring-1 ring-amber-200">{% icon "trophy" "size-5" %}{{ live_rank }}-{% translate "орын" %}</span><span class="badge bg-indigo-50 py-1.5 text-base text-indigo-700 ring-1 ring-indigo-200">{{ attempt.points }} {% translate "ұпай" %}</span></p>{% endif %}
     {% if assignment.mode == "pre" %}<p class="mt-4 max-w-md text-slate-600">{% translate "Рақмет! Бұл сабаққа дейінгі тест еді. Түсіндірмелерді сабақта көресіз." %}</p>{% endif %}
     {% if can_restart %}
     <form method="post" action="{% url 'student_restart' assignment.code %}" class="mt-6">{% csrf_token %}

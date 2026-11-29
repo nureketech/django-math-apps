@@ -27,6 +27,9 @@ urlpatterns = [
     # Тапсырмалар және нәтижелер (мұғалім)
     path("assignments/<int:pk>/", views.assignment_detail, name="assignment_detail"),
     path("assignments/<int:pk>/toggle/", views.assignment_toggle, name="assignment_toggle"),
+    path("assignments/<int:pk>/live/", views.live_host, name="live_host"),
+    path("assignments/<int:pk>/live/state.json", views.live_host_state, name="live_host_state"),
+    path("assignments/<int:pk>/live/control/", views.live_control, name="live_control"),
     path("assignments/<int:pk>/results/", views.assignment_results, name="assignment_results"),
     path("assignments/<int:pk>/results.json", views.assignment_results_json, name="assignment_results_json"),
     path("assignments/<int:pk>/results.csv", views.assignment_results_csv, name="assignment_results_csv"),
@@ -35,6 +38,8 @@ urlpatterns = [
     path("s/<str:code>/", views.student_page, name="student_page"),
     path("s/<str:code>/answer/", views.student_answer, name="student_answer"),
     path("s/<str:code>/finish/", views.student_finish, name="student_finish"),
+    path("s/<str:code>/live/state.json", views.student_live_state, name="student_live_state"),
+    path("s/<str:code>/live/answer/", views.student_live_answer, name="student_live_answer"),
     path("s/<str:code>/restart/", views.student_restart, name="student_restart"),
     path("s/<str:code>/survey/", views.student_survey, name="student_survey"),
     # Мұғалімнің кіруі (Django auth)

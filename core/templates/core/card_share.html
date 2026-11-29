@@ -13,17 +13,18 @@
 
     <fieldset>
       <legend class="label">{% translate "Режим" %}</legend>
-      <div class="grid gap-3 sm:grid-cols-3">
+      <div class="grid gap-3 sm:grid-cols-2">
         {% for radio in form.mode %}
         <label class="relative flex cursor-pointer flex-col gap-1 rounded-2xl p-4 ring-1 ring-slate-200 transition hover:ring-indigo-300 has-[:checked]:bg-indigo-50 has-[:checked]:ring-2 has-[:checked]:ring-indigo-600 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-600">
           <input type="radio" name="{{ form.mode.html_name }}" value="{{ radio.data.value }}" class="sr-only" {% if radio.data.selected %}checked{% endif %}>
           <span class="flex items-center gap-2 font-semibold text-slate-900">
-            {% if radio.data.value == "practice" %}{% icon "academic-cap" "size-5 text-indigo-600" %}{% elif radio.data.value == "pre" %}{% icon "clipboard-document-list" "size-5 text-amber-600" %}{% else %}{% icon "clipboard-document-check" "size-5 text-emerald-600" %}{% endif %}
+            {% if radio.data.value == "practice" %}{% icon "academic-cap" "size-5 text-indigo-600" %}{% elif radio.data.value == "pre" %}{% icon "clipboard-document-list" "size-5 text-amber-600" %}{% elif radio.data.value == "live" %}{% icon "trophy" "size-5 text-rose-500" %}{% else %}{% icon "clipboard-document-check" "size-5 text-emerald-600" %}{% endif %}
             {{ radio.choice_label }}
           </span>
           <span class="text-sm text-slate-500">
             {% if radio.data.value == "practice" %}{% translate "Оқушы карточканы оқып, тест тапсырады; жауаптан кейін бірден түсіндірме көреді." %}
             {% elif radio.data.value == "pre" %}{% translate "Тек тест, түсіндірмесіз — сабаққа дейінгі білімді өлшеу үшін." %}
+            {% elif radio.data.value == "live" %}{% translate "Сынып бірге жарысады: сіз проекторда сұрақтарды бір-бірлеп ашасыз, оқушылар телефоннан жауап береді. Жылдам әрі дұрыс жауапқа көбірек ұпай, соңында үздіктер." %}
             {% else %}{% translate "Сабақтан кейінгі тест: түсіндірмелер соңында көрсетіледі." %}{% endif %}
           </span>
         </label>

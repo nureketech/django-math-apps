@@ -1,0 +1,73 @@
+{% extends "core/student_base.html" %}
+{% load static i18n ui %}
+{% block title %}{{ card.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'vendor/confetti/confetti.browser.js' %}"></script>
+{% endblock %}
+{% block student_header_extra %}<span class="ml-auto max-w-[45%] truncate text-sm text-slate-500">{{ attempt.student_name }}</span>{% endblock %}
+{% block content %}
+<div x-data="livePlayer" class="mx-auto max-w-xl px-4 py-6">
+  {{ live|json_script:"live-config" }}
+
+  {# Күту #}
+  <section x-show="s.state === 'lobby'" class="py-10 text-center">
+    <span class="mx-auto grid size-20 animate-pulse place-items-center rounded-3xl bg-indigo-600 text-white shadow-lg shadow-indigo-200">{% icon "trophy" "size-10" %}</span>
+    <h1 class="mt-6 text-3xl font-extrabold text-slate-900">{% translate "Сәлем," %} <span x-text="s.name"></span>!</h1>
+    <p class="mt-3 text-lg text-slate-600">{% translate "Сіз викторинаға қосылдыңыз. Мұғалім бастауын күтіңіз." %}</p>
+    <p class="mt-6 text-slate-500" data-math>{{ card.title }}</p>
+  </section>
+
+  {# Сұрақ #}
+  <section x-show="s.state === 'question'" x-cloak>
+    <div class="flex items-center justify-between text-sm font-semibold text-slate-500">
+      <span>{% translate "Сұрақ" %} <span x-text="(s.index + 1) + ' / ' + s.total"></span></span>
+      <span x-show="answered()" class="text-emerald-600">{% translate "Жауап қабылданды" %} ✓</span>
+    </div>
+    <h2 class="mt-3 text-2xl leading-snug font-bold text-slate-900" x-text="s.question ? s.question.text : ''" x-effect="s.question && $nextTick(() => renderMath($el))"></h2>
+    <div class="mt-5 grid gap-3">
+      <template x-for="(opt, i) in (s.question ? s.question.options : [])" :key="s.index + '-' + i">
+        <button type="button" @click="choose(i)" :disabled="answered() || sending"
+                class="flex min-h-16 w-full items-center gap-3 rounded-2xl p-4 text-left text-lg font-semibold text-white shadow-sm transition duration-200 active:scale-[0.98] disabled:cursor-default"
+                :class="[COLORS[i % 4], answered() && myChoice() !== i ? 'opacity-30' : '', myChoice() === i ? 'ring-4 ring-offset-2 ring-indigo-400' : '']">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white/90 text-lg font-extrabold text-slate-800" x-text="'ABCD'[i]"></span>
+          <span class="flex-1" x-text="opt" x-effect="opt && $nextTick(() => renderMath($el))"></span>
+        </button>
+      </template>
+    </div>
+    <p x-show="answered()" class="mt-5 rounded-2xl bg-slate-100 p-4 text-center font-semibold text-slate-600">{% translate "Басқалар жауап беруде… Мұғалім жауапты ашқанда нәтижені көресіз." %}</p>
+  </section>
+
+  {# Жауап ашылды #}
+  <section x-show="s.state === 'reveal'" x-cloak class="text-center">
+    <template x-if="s.result">
+      <div class="rounded-3xl p-6 ring-1 animate-pop-in" :class="s.result.correct ? 'bg-emerald-50 ring-emerald-200' : (s.choice === null || s.choice === undefined ? 'bg-slate-50 ring-slate-200' : 'bg-rose-50 ring-rose-200')">
+        <p class="text-4xl font-extrabold" :class="s.result.correct ? 'text-emerald-600' : 'text-rose-600'"
+           x-text="s.result.correct ? '{% translate "Дұрыс!" %}' : (s.choice === null || s.choice === undefined ? '{% translate "Жауап бермедіңіз" %}' : '{% translate "Қате" %}')"></p>
+        <p x-show="s.result.correct" class="mt-2 text-3xl font-extrabold text-emerald-700 tabular-nums" x-text="'+' + fmtPoints(s.result.points)"></p>
+        <p class="mt-4 text-lg text-slate-700">{% translate "Дұрыс жауап:" %} <b x-text="'ABCD'[s.result.correct_index] + ') ' + (s.question ? s.question.options[s.result.correct_index] : '')" x-effect="s.result && $nextTick(() => renderMath($el))"></b></p>
+        <p class="mt-2 text-slate-600" x-show="s.result.explanation" x-text="s.result.explanation" x-effect="s.result && $nextTick(() => renderMath($el))"></p>
+      </div>
+    </template>
+    <div class="mt-5 grid grid-cols-2 gap-3">
+      <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"><p class="text-sm text-slate-500">{% translate "Ұпайыңыз" %}</p><p class="text-2xl font-extrabold text-slate-900 tabular-nums" x-text="fmtPoints(s.points || 0)"></p></div>
+      <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"><p class="text-sm text-slate-500">{% translate "Орныңыз" %}</p><p class="text-2xl font-extrabold text-indigo-700 tabular-nums" x-text="(s.rank || '—') + ' / ' + (s.players || 0)"></p></div>
+    </div>
+    <p class="mt-5 text-slate-500">{% translate "Келесі сұрақты күтіңіз…" %}</p>
+  </section>
+
+  {# Аяқталды #}
+  <section x-show="s.state === 'finished'" x-cloak class="py-6 text-center">
+    <span class="mx-auto grid size-20 place-items-center rounded-3xl bg-amber-400 text-white shadow-lg shadow-amber-200">{% icon "trophy" "size-10" %}</span>
+    <h1 class="mt-5 text-3xl font-extrabold text-slate-900">{% translate "Викторина аяқталды!" %}</h1>
+    <p class="mt-4 text-6xl font-extrabold text-indigo-700 tabular-nums" x-text="(s.rank || '—') + '-{% translate "орын" %}'"></p>
+    <p class="mt-2 text-lg text-slate-600"><span x-text="fmtPoints(s.points || 0)"></span> {% translate "ұпай" %} · <span x-text="(s.correct_total || 0) + ' / ' + s.total"></span> {% translate "дұрыс" %}</p>
+    <button type="button" class="btn btn-secondary mt-8" onclick="location.reload()">{% icon "clipboard-document-check" %}{% translate "Жауаптарымды қарау" %}</button>
+  </section>
+
+  <p x-show="error" x-cloak class="mt-4 rounded-2xl bg-rose-50 p-3 text-center font-semibold text-rose-700 ring-1 ring-rose-200" x-text="error" role="alert"></p>
+  <p x-show="offline" x-cloak class="mt-4 flex items-center justify-center gap-2 text-sm text-amber-700">{% icon "signal-slash" "size-5" %}{% translate "Байланыс үзілді, қайта қосылуда…" %}</p>
+</div>
+{% endblock %}

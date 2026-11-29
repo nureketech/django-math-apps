@@ -1,0 +1,133 @@
+{% extends "core/base.html" %}
+{% load static i18n ui %}
+{% block title %}{% translate "Тірі викторина" %} · {{ assignment.code }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'vendor/confetti/confetti.browser.js' %}"></script>
+{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div x-data="liveHost" data-state-url="{% url 'live_host_state' assignment.pk %}" data-control-url="{% url 'live_control' assignment.pk %}"
+     class="live-host flex min-h-screen flex-col bg-gradient-to-br from-indigo-50 via-white to-violet-50">
+  {{ state|json_script:"live-state" }}
+
+  {# Жоғарғы жолақ #}
+  <header class="flex flex-wrap items-center gap-3 border-b border-slate-200/70 bg-white/80 px-5 py-3 backdrop-blur">
+    <a href="{% url 'assignment_detail' assignment.pk %}" class="grid size-10 place-items-center rounded-xl bg-indigo-600 text-white" title="{% translate 'Тапсырмаға оралу' %}">{% icon "light-bulb" "size-6" %}</a>
+    <div class="min-w-0">
+      <p class="truncate text-lg font-bold text-slate-900" data-math>{{ card.title }}</p>
+      <p class="text-sm text-slate-500">{{ assignment.class_label }} · {% translate "Тірі викторина" %}</p>
+    </div>
+    <div class="ml-auto flex flex-wrap items-center gap-2">
+      <span class="badge bg-white py-1.5 text-base text-indigo-700 ring-1 ring-indigo-200">{% translate "Код:" %} <b class="font-mono tracking-widest">{{ assignment.code }}</b></span>
+      <span class="badge bg-white py-1.5 text-base text-slate-700 ring-1 ring-slate-200">{% icon "users" "size-5 text-indigo-600" %}<b class="tabular-nums" x-text="s.players"></b></span>
+      <span class="badge bg-white py-1.5 text-base text-slate-700 ring-1 ring-slate-200" x-show="s.state === 'question' || s.state === 'reveal'" x-cloak>{% translate "Сұрақ" %} <b class="tabular-nums" x-text="(s.index + 1) + ' / ' + s.total"></b></span>
+      <button type="button" class="btn btn-ghost min-h-10 text-sm" @click="fullscreen()">{% icon "arrows-pointing-out" "size-4" %}{% translate "Толық экран" %}</button>
+      <button type="button" class="btn btn-ghost min-h-10 text-sm text-rose-600 hover:bg-rose-50" x-show="s.state !== 'finished'" @click="if (confirm('{% translate "Викторинаны аяқтайсыз ба?" %}')) act('finish')">{% icon "x-mark" "size-4" %}{% translate "Аяқтау" %}</button>
+    </div>
+  </header>
+
+  <main x-ref="stage" class="flex flex-1 flex-col px-5 py-6 sm:px-10">
+
+    {# 1. Күту бөлмесі: QR және қосылғандар #}
+    <section x-show="s.state === 'lobby'" class="grid flex-1 items-center gap-10 lg:grid-cols-[minmax(0,30rem)_1fr]">
+      <div class="text-center">
+        <div class="mx-auto aspect-square w-full max-w-[min(30rem,60vh)] rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200">{{ qr }}</div>
+        <p class="mt-4 font-mono text-6xl font-extrabold tracking-[0.25em] text-indigo-700">{{ assignment.code }}</p>
+        <p class="mt-1 text-xl break-all text-slate-600">{{ short_url }}</p>
+      </div>
+      <div>
+        <h1 class="text-4xl font-extrabold text-slate-900 sm:text-5xl">{% translate "Телефонмен QR-кодты сканерлеңіз" %}</h1>
+        <p class="mt-3 text-xl text-slate-600">{% translate "Атыңызды жазып, бастауды күтіңіз." %}</p>
+        <p class="mt-8 flex items-center gap-3 text-2xl font-semibold text-slate-800">{% icon "users" "size-8 text-indigo-600" %}{% translate "Қосылды:" %} <span class="tabular-nums text-indigo-700" x-text="s.players"></span></p>
+        <div class="mt-4 flex max-h-[38vh] flex-wrap gap-2 overflow-y-auto">
+          <template x-for="(name, i) in s.names" :key="i + name">
+            <span class="animate-pop-in rounded-full bg-white px-4 py-2 text-lg font-semibold text-slate-800 shadow-sm ring-1 ring-slate-200" x-text="name"></span>
+          </template>
+          <p x-show="!s.players" class="text-lg text-slate-500">{% translate "Әзірге ешкім қосылмады…" %}</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg mt-8 px-10 text-xl" @click="act('start')" :disabled="busy || !s.total">{% icon "play" "size-6" %}{% translate "Бастау" %}</button>
+        <p class="mt-3 text-sm text-slate-500">{% translate "Кеңес: келесі қадамға өту үшін бос орын (Space) немесе → пернесін басыңыз — презентация пультімен де болады." %}</p>
+      </div>
+    </section>
+
+    {# 2–3. Сұрақ және жауап #}
+    <section x-show="s.state === 'question' || s.state === 'reveal'" x-cloak class="flex flex-1 flex-col">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="badge bg-white text-base ring-1 ring-slate-200" x-text="levelText(s.question && s.question.level)"></span>
+        <span x-show="s.state === 'question'" class="badge bg-white text-base text-slate-700 ring-1 ring-slate-200">{% icon "clock" "size-5 text-indigo-600" %}<b class="tabular-nums" x-text="clock + ' с'"></b></span>
+        <span class="badge bg-white text-base text-slate-700 ring-1 ring-slate-200">{% icon "check-circle" "size-5 text-emerald-600" %}<b class="tabular-nums" x-text="(s.answered || 0) + ' / ' + s.players"></b> {% translate "жауап берді" %}</span>
+      </div>
+      <h2 class="live-question mt-5 text-3xl leading-tight font-bold text-slate-900 sm:text-5xl" x-text="s.question ? s.question.text : ''" x-effect="s.question && $nextTick(() => renderMath($el))"></h2>
+
+      <div class="mt-8 grid flex-1 content-start gap-4 sm:grid-cols-2">
+        <template x-for="(opt, i) in (s.question ? s.question.options : [])" :key="s.index + '-' + i">
+          <div class="relative flex min-h-24 items-center gap-4 overflow-hidden rounded-3xl p-5 text-white shadow-sm transition duration-500"
+               :class="[COLORS[i % 4], s.state === 'reveal' && i !== s.correct_index ? 'opacity-35' : '', s.state === 'reveal' && i === s.correct_index ? 'ring-8 ring-emerald-300 scale-[1.02]' : '']">
+            <div x-show="s.state === 'reveal'" class="absolute inset-y-0 left-0 bg-white/25 transition-all duration-700" :style="'width:' + percent(i) + '%'"></div>
+            <span class="relative grid size-14 shrink-0 place-items-center rounded-2xl bg-white/90 text-2xl font-extrabold text-slate-800" x-text="'ABCD'[i]"></span>
+            <span class="relative flex-1 text-2xl font-semibold sm:text-3xl" x-text="opt" x-effect="opt && $nextTick(() => renderMath($el))"></span>
+            <span x-show="s.state === 'reveal'" class="relative text-right text-2xl font-extrabold tabular-nums">
+              <span x-text="s.counts ? s.counts[i] : 0"></span>
+              <span x-show="i === s.correct_index">✓</span>
+            </span>
+          </div>
+        </template>
+      </div>
+
+      <div x-show="s.state === 'reveal'" x-cloak class="mt-6 grid gap-5 lg:grid-cols-[1fr_minmax(0,24rem)]">
+        <div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          <p class="text-lg font-bold text-emerald-700">{% translate "Дұрыс жауап:" %} <span x-text="'ABCD'[s.correct_index] + ') ' + (s.question ? s.question.options[s.correct_index] : '')"></span></p>
+          <p class="mt-2 text-xl text-slate-700" x-show="s.explanation" x-text="s.explanation" x-effect="s.explanation && $nextTick(() => renderMath($el))"></p>
+        </div>
+        <div class="rounded-3xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+          <p class="flex items-center gap-2 text-lg font-bold text-slate-900">{% icon "trophy" "size-6 text-amber-500" %}{% translate "Үздіктер" %}</p>
+          <ol class="mt-3 space-y-1.5">
+            <template x-for="row in (s.leaderboard || []).slice(0, 5)" :key="row.id">
+              <li class="flex items-center gap-3 text-lg"><span class="grid size-8 place-items-center rounded-full bg-indigo-50 font-bold text-indigo-700" x-text="row.rank"></span><span class="flex-1 truncate font-semibold text-slate-800" x-text="row.name"></span><b class="tabular-nums text-slate-900" x-text="fmtPoints(row.points)"></b></li>
+            </template>
+          </ol>
+        </div>
+      </div>
+
+      <div class="mt-6 flex justify-end">
+        <button type="button" x-show="s.state === 'question'" class="btn btn-primary btn-lg px-8 text-xl" @click="act('reveal')" :disabled="busy">{% icon "eye" "size-6" %}{% translate "Жауапты көрсету" %}</button>
+        <button type="button" x-show="s.state === 'reveal'" x-cloak class="btn btn-primary btn-lg px-8 text-xl" @click="act('next')" :disabled="busy">
+          <span x-text="s.index + 1 < s.total ? '{% translate "Келесі сұрақ" %}' : '{% translate "Нәтижені көрсету" %}'"></span>{% icon "arrow-right" "size-6" %}
+        </button>
+      </div>
+    </section>
+
+    {# 4. Нәтиже: жеңімпаздар #}
+    <section x-show="s.state === 'finished'" x-cloak class="flex flex-1 flex-col items-center">
+      <h1 class="text-center text-4xl font-extrabold text-slate-900 sm:text-6xl">{% translate "Жеңімпаздар!" %}</h1>
+      <p class="mt-2 text-xl text-slate-600">{% translate "Сыныптың орташа нәтижесі:" %} <b class="text-indigo-700" x-text="(s.average || 0) + '%'"></b></p>
+      <div class="mt-10 grid w-full max-w-4xl grid-cols-3 items-end gap-4">
+        <template x-for="place in [1, 0, 2]" :key="place">
+          <div class="flex flex-col items-center text-center" x-show="s.leaderboard && s.leaderboard[place]">
+            <p class="max-w-full truncate text-2xl font-bold text-slate-900" x-text="s.leaderboard && s.leaderboard[place] ? s.leaderboard[place].name : ''"></p>
+            <p class="text-lg font-semibold text-slate-600 tabular-nums" x-text="s.leaderboard && s.leaderboard[place] ? fmtPoints(s.leaderboard[place].points) + ' ұпай' : ''"></p>
+            <div class="mt-3 grid w-full place-items-center rounded-t-3xl text-5xl font-extrabold text-white shadow-sm"
+                 :class="place === 0 ? 'h-56 bg-amber-400' : (place === 1 ? 'h-40 bg-slate-400' : 'h-28 bg-orange-400')"
+                 x-text="s.leaderboard && s.leaderboard[place] ? s.leaderboard[place].rank : ''"></div>
+          </div>
+        </template>
+      </div>
+      <ol class="mt-8 w-full max-w-2xl space-y-1.5" x-show="s.leaderboard && s.leaderboard.length > 3">
+        <template x-for="row in (s.leaderboard || []).slice(3)" :key="row.id">
+          <li class="flex items-center gap-3 rounded-2xl bg-white px-4 py-2 text-lg shadow-sm ring-1 ring-slate-200"><span class="w-8 font-bold text-slate-500" x-text="row.rank"></span><span class="flex-1 truncate font-semibold" x-text="row.name"></span><span class="text-slate-500" x-text="row.correct + ' / ' + s.total"></span><b class="w-24 text-right tabular-nums" x-text="fmtPoints(row.points)"></b></li>
+        </template>
+      </ol>
+      <div class="mt-8 flex flex-wrap justify-center gap-3">
+        <a href="{% url 'assignment_results' assignment.pk %}" class="btn btn-primary btn-lg">{% icon "chart-bar" "size-6" %}{% translate "Толық нәтижелер" %}</a>
+        <a href="{% url 'assignment_detail' assignment.pk %}" class="btn btn-secondary btn-lg">{% translate "Тапсырмаға оралу" %}</a>
+      </div>
+    </section>
+
+    <p x-show="error" x-cloak class="mt-4 rounded-2xl bg-rose-50 p-3 text-center font-semibold text-rose-700 ring-1 ring-rose-200" x-text="error" role="alert"></p>
+  </main>
+</div>
+{% endblock %}

@@ -132,6 +132,13 @@ class Assignment(models.Model):
         PRACTICE = "practice", "Жаттығу"
         PRE = "pre", "Алдын ала тест"
         POST = "post", "Кейінгі тест"
+        LIVE = "live", "Тірі викторина"
+
+    class LiveState(models.TextChoices):
+        LOBBY = "lobby", "Күту"
+        QUESTION = "question", "Сұрақ ашық"
+        REVEAL = "reveal", "Жауап көрсетілді"
+        FINISHED = "finished", "Аяқталды"
 
     card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name="assignments", verbose_name="карточка")
     teacher = models.ForeignKey(
@@ -150,6 +157,10 @@ class Assignment(models.Model):
     )
     survey_enabled = models.BooleanField("сауалнама қосулы", default=False)
     is_open = models.BooleanField("ашық", default=True)
+    # Тірі викторина: мұғалім сұрақтарды проекторда бір-бірлеп ашады
+    live_state = models.CharField("викторина күйі", max_length=10, choices=LiveState.choices, default=LiveState.LOBBY)
+    live_index = models.PositiveSmallIntegerField("ағымдағы сұрақ", default=0)
+    live_started_at = models.DateTimeField("сұрақ ашылған уақыт", null=True, blank=True)
     created_at = models.DateTimeField("жасалған уақыты", auto_now_add=True)
 
     class Meta:
@@ -169,6 +180,10 @@ class Assignment(models.Model):
         super().save(*args, **kwargs)
 
     @property
+    def is_live(self):
+        return self.mode == self.Mode.LIVE
+
+    @property
     def questions(self):
         """Осы тапсырманың сұрақтары: кейінгі тест параллель тестті қолданады."""
         if self.mode == self.Mode.POST and self.study_id and self.study.parallel_test:
@@ -185,6 +200,9 @@ class Attempt(models.Model):
     answers = models.JSONField("жауаптары", default=list, blank=True)
     score = models.PositiveSmallIntegerField("балы", default=0)
     max_score = models.PositiveSmallIntegerField("ең жоғары балл", default=0)
+    # Тірі викторина: жылдам әрі дұрыс жауапқа көбірек ұпай
+    points = models.PositiveIntegerField("ұпай", default=0)
+    answer_points = models.JSONField("сұрақтар бойынша ұпай", default=list, blank=True)
     duration_sec = models.PositiveIntegerField("ұзақтығы (сек)", null=True, blank=True)
     created_at = models.DateTimeField("басталған уақыты", auto_now_add=True)
     finished_at = models.DateTimeField("аяқталған уақыты", null=True, blank=True)

@@ -41,8 +41,11 @@
         <span class="flex items-center gap-2 text-slate-700">{% icon "users" "size-5 text-indigo-600" %}{% translate "Қосылды:" %} <b class="text-xl tabular-nums" x-text="data ? data.summary.joined : '…'"></b></span>
         <span class="flex items-center gap-2 text-slate-700">{% icon "check-circle" "size-5 text-emerald-600" %}{% translate "Аяқтады:" %} <b class="text-xl tabular-nums" x-text="data ? data.summary.finished : '…'"></b></span>
       </div>
+      {% if assignment.is_live %}
+      <a href="{% url 'live_host' assignment.pk %}" class="btn btn-lg w-full bg-rose-500 text-white shadow-sm hover:bg-rose-600 sm:w-auto">{% icon "trophy" "size-6" %}{% if assignment.live_state == "lobby" %}{% translate "Викторинаны бастау (проектор)" %}{% elif assignment.live_state == "finished" %}{% translate "Викторина нәтижесі (проектор)" %}{% else %}{% translate "Викторинаны жалғастыру (проектор)" %}{% endif %}</a>
+      {% endif %}
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="btn btn-primary" @click="$refs.full.requestFullscreen ? $refs.full.requestFullscreen().catch(() => {}) : null; full = true">{% icon "arrows-pointing-out" %}{% translate "Проекторға (толық экран)" %}</button>
+        {% if not assignment.is_live %}<button type="button" class="btn btn-primary" @click="$refs.full.requestFullscreen ? $refs.full.requestFullscreen().catch(() => {}) : null; full = true">{% icon "arrows-pointing-out" %}{% translate "Проекторға (толық экран)" %}</button>{% endif %}
         <a href="{% url 'assignment_results' assignment.pk %}" class="btn btn-secondary">{% icon "chart-bar" %}{% translate "Нәтижелер" %}</a>
         <form method="post" action="{% url 'assignment_toggle' assignment.pk %}">{% csrf_token %}
           {% if assignment.is_open %}

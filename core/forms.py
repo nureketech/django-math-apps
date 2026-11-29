@@ -253,6 +253,7 @@ class AssignmentForm(forms.Form):
             ("practice", "Жаттығу"),
             ("pre", "Алдын ала тест"),
             ("post", "Кейінгі тест"),
+            ("live", "Тірі викторина"),
         ],
         error_messages=REQUIRED,
         widget=forms.RadioSelect,
