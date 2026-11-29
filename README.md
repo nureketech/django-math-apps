@@ -111,6 +111,12 @@
 .venv\Scripts\python.exe manage.py test
 ```
 
+Жауапты тексеруші (`core/checker.py`) жаңартылса, бар карточкалардың «✓ / ⚠» белгісін қайта есептеу керек (мазмұны мен күйі өзгермейді, `--dry-run` тек өзгерістерді көрсетеді):
+
+```powershell
+.venv\Scripts\python.exe manage.py recheck_cards
+```
+
 ## Стиль (Tailwind CSS)
 
 Дайын CSS файлы (`assets/dist/css/tailwind.css`) жобаға қосылған, сондықтан оны қайта жинау міндетті емес. Шаблондарды өзгертсеңіз, CSS-ті қайта жинаңыз (бірінші рет Tailwind бағдарламасы интернеттен жүктеледі):

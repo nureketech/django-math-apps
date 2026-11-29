@@ -142,6 +142,25 @@ class CheckerTests(TestCase):
         self.assertTrue(checker.numbers_match(checker.evaluate("sqrt(20)"), 4.47))
         self.assertFalse(checker.numbers_match(2201, 2200))
 
+    def test_answer_with_several_values(self):
+        # 31-карточкадағы жағдай: тексеру өрнегі AC-ға жазылған, ал соңғы мән — ∠C = 90°
+        card = copy.deepcopy(TAXI_CARD)
+        card["understand"]["final_answer"] = "$AC = 5\\sqrt{3}$ см, $BC = 5$ см, $\\angle B = 60^\\circ$, $\\angle C = 90^\\circ$"
+        card["understand"]["check"] = {"expression": "5*sqrt(3)", "expected": 8.660254037844386}
+        self.assertEqual(checker.check_card(card)["answer"]["status"], checker.OK)
+        self.assertEqual(
+            checker.extract_numbers("AC = 5√3 см, BC = 5 см және ∠B = 60°"), [5 * 3 ** 0.5, 5.0, 60.0]
+        )
+        self.assertEqual(checker.extract_numbers("Апофема: 5 см, көлемі: 48 см³"), [5.0, 48.0])
+        self.assertEqual(checker.extract_numbers("x = 3 немесе x = -3"), [3.0, -3.0])
+        self.assertEqual(checker.extract_numbers("2,5 кг"), [2.5])  # ондық үтір бөлгіш емес
+
+        # Ешбір мән сәйкес келмесе — бәрібір «сәйкес емес», хабарламада барлық сан көрсетіледі
+        card["understand"]["final_answer"] = "$AC = 6$ см, $BC = 5$ см, $\\angle C = 90^\\circ$"
+        answer = checker.check_card(card)["answer"]
+        self.assertEqual(answer["status"], checker.MISMATCH)
+        self.assertIn("6, 5, 90", answer["message"])
+
     def test_evaluate_is_safe(self):
         self.assertEqual(checker.evaluate("150·12+400"), 2200)
         self.assertEqual(checker.evaluate("sqrt(5^2-3^2)"), 4)
@@ -463,6 +482,28 @@ class CardPagesTests(TestCase):
     def test_new_card_page_requires_login(self):
         self.client.logout()
         self.assertEqual(self.client.get(reverse("card_new")).status_code, 302)
+
+    def test_recheck_cards_command_updates_only_the_check(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        content = copy.deepcopy(TAXI_CARD)
+        content["checks"] = {"overall": "mismatch", "answer": {"status": "mismatch", "message": "ескі"}, "questions": []}
+        card = make_card(self.teacher, content=content, answer_check=Card.AnswerCheck.MISMATCH, status=Card.Status.APPROVED)
+        updated_at = card.updated_at
+
+        out = StringIO()
+        call_command("recheck_cards", "--dry-run", stdout=out)
+        self.assertIn("mismatch → ok", out.getvalue())
+        card.refresh_from_db()
+        self.assertEqual(card.answer_check, Card.AnswerCheck.MISMATCH)  # --dry-run ештеңе сақтамайды
+
+        call_command("recheck_cards", stdout=StringIO())
+        card.refresh_from_db()
+        self.assertEqual(card.answer_check, Card.AnswerCheck.OK)
+        self.assertEqual(card.content["checks"]["answer"]["status"], "ok")
+        self.assertEqual((card.status, card.updated_at), (Card.Status.APPROVED, updated_at))
 
     def test_api_key_never_in_html(self):
         card = make_card(self.teacher, content=TAXI_CARD)

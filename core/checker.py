@@ -123,6 +123,28 @@ def extract_number(text):
     return None
 
 
+# Жауаптағы бөлек мәндердің бөлгіштері: «AC = 5√3 см, BC = 5 см және ∠B = 60°».
+# Ондық үтір (2,5) бұған дейін нүктеге айналады, сондықтан ол бөлгіш болып саналмайды.
+SEPARATORS_RE = re.compile(r"[;,\n]|\s(?:және|немесе|и|или|and|or)\s", re.IGNORECASE)
+
+
+def extract_numbers(text):
+    """Жауаптағы барлық мәндер: әр бөлікке extract_number қолданылады.
+
+    «AC = 5√3 см, BC = 5 см, ∠C = 90°» → [8.66…, 5.0, 90.0]. Бір мәнді жауапта — бір сан.
+    """
+    if text is None:
+        return []
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        return [float(text)]
+    numbers = []
+    for part in SEPARATORS_RE.split(_common_replacements(text).replace("$", "")):
+        value = extract_number(part)
+        if value is not None and value not in numbers:
+            numbers.append(value)
+    return numbers
+
+
 def _decimals(value):
     """Жазылған санның ондық белгілер саны: 4.47 → 2, 2200 → 0."""
     try:
@@ -159,11 +181,15 @@ def check_value(check, stated_text):
         return MANUAL, "Күтілетін мән сан емес"
     if not numbers_match(value, expected):
         return MISMATCH, f"Өрнек мәні {_fmt(value)}, ал күтілгені {_fmt(expected)}"
-    stated = extract_number(stated_text)
-    if stated is None:
+    # Жауапта бірнеше мән болуы мүмкін (AC, BC, ∠B…), ал тексеру өрнегі солардың біреуіне ғана жазылады
+    stated = extract_numbers(stated_text)
+    if not stated:
         return MANUAL, "Жауапта сан табылмады"
-    if not (numbers_match(value, stated) or numbers_match(stated, expected)):
-        return MISMATCH, f"Жауаптағы сан {_fmt(stated)}, ал есептелгені {_fmt(value)}"
+    if not any(numbers_match(value, s) or numbers_match(s, expected) for s in stated):
+        if len(stated) == 1:
+            return MISMATCH, f"Жауаптағы сан {_fmt(stated[0])}, ал есептелгені {_fmt(value)}"
+        found = ", ".join(_fmt(s) for s in stated)
+        return MISMATCH, f"Жауаптағы сандардың ({found}) ешқайсысы есептелген мәнге ({_fmt(value)}) тең емес"
     return OK, "Тексерілді"
 
 
