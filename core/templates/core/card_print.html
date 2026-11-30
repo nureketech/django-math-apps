@@ -80,6 +80,11 @@
     <div class="sheet-grid">
       <section class="sheet-box sheet-understand">
         <h2 class="sheet-h2"><span class="sheet-badge bg-sky-500">{% icon "light-bulb" "size-3.5" %}</span>{% translate "Түсін" %}</h2>
+        {% with th=c.understand.theory %}
+        {% if th.formulas %}<div class="sheet-formulas">{% for f in th.formulas %}<span>${{ f.latex }}$</span>{% endfor %}</div>{% endif %}
+        {% if th.definition %}<p class="sheet-def"><b>{% translate "Анықтама." %}</b> {{ th.definition }}</p>{% endif %}
+        {% endwith %}
+        {% if c.understand.problem %}<p class="sheet-task"><b>{% translate "Мысал есеп." %}</b> {{ c.understand.problem }}</p>{% endif %}
         {% if show_solution %}
           <ol class="sheet-steps">
             {% for step in c.understand.steps %}
@@ -99,7 +104,7 @@
 
       <section class="sheet-box sheet-see">
         <h2 class="sheet-h2"><span class="sheet-badge bg-violet-500">{% icon "eye" "size-3.5" %}</span>{% translate "Көр" %}</h2>
-        {% for ex in c.see.life_examples %}<p class="sheet-example"><b>{{ ex.title }}.</b> {{ ex.text }}</p>{% endfor %}
+        {% for ex in c.see.life_examples %}<div class="sheet-example">{% if ex.scene %}<div class="sheet-scene">{% scene ex.scene ex.title %}</div>{% elif ex.picture %}{% picture ex.picture "sheet-pic" "size-4" %}{% endif %}<p><b>{{ ex.title }}.</b> {{ ex.text }}{% if ex.fact %} <span class="whitespace-nowrap">{{ ex.fact }}</span>{% endif %}</p></div>{% endfor %}
         {% if c.see.visual and c.see.visual.type != "none" %}
           <div class="sheet-visual">{% include "core/partials/visual.html" with visual=c.see.visual %}</div>
         {% endif %}

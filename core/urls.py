@@ -21,6 +21,7 @@ urlpatterns = [
     path("cards/<int:pk>/block/<str:block>/", views.card_block, name="card_block"),
     path("cards/<int:pk>/block/<str:block>/edit/", views.card_block_edit, name="card_block_edit"),
     path("cards/<int:pk>/block/<str:block>/regenerate/", views.card_block_regenerate, name="card_block_regenerate"),
+    path("cards/scene-preview/", views.scene_preview, name="scene_preview"),
     path("cards/<int:pk>/share/", views.card_share, name="card_share"),
     path("cards/<int:pk>/publish/", views.card_publish, name="card_publish"),
     path("cards/<int:pk>/unpublish/", views.card_unpublish, name="card_unpublish"),

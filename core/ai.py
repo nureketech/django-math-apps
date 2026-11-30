@@ -15,10 +15,11 @@ from typing import Literal, Union
 import anthropic
 from django.conf import settings
 from django.utils import timezone
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import images
 from .models import Card, GenerationLog
+from .scenes import BACKDROPS, scene_problems
 
 logger = logging.getLogger(__name__)
 
@@ -53,16 +54,95 @@ class Step(BaseModel):
     why: str = Field(description="«Неге?» деген сұраққа бір сөйлемдік жауап")
 
 
+def strip_math_delimiters(latex):
+    """«$...$», «$$...$$», «\\(...\\)» → ішіндегі формула (шаблон оны өзі $$...$$ ішіне орайды)."""
+    text = str(latex or "").strip()
+    for left, right in (("$$", "$$"), ("$", "$"), ("\\[", "\\]"), ("\\(", "\\)")):
+        if text.startswith(left) and text.endswith(right) and len(text) > len(left) + len(right):
+            text = text[len(left):-len(right)].strip()
+    return text
+
+
+class Formula(BaseModel):
+    latex: str = Field(description="Формула LaTeX түрінде, $ белгісіз, мысалы a_n = a_1 + (n-1)d")
+    meaning: str = Field(description="Әріптердің мағынасы, бір сөйлем: «a_1 — бірінші мүше, d — айырым, n — мүшенің нөмірі»")
+
+    @field_validator("latex")
+    @classmethod
+    def _no_delimiters(cls, value):
+        return strip_math_delimiters(value)
+
+
+class Theory(BaseModel):
+    # Ретімен көрсетіледі: алдымен формула(лар), содан кейін анықтама
+    formulas: list[Formula] = Field(min_length=1, max_length=4, description="Тақырыптың негізгі формулалары (ең маңыздысы бірінші)")
+    definition: str = Field(
+        description="Тақырыптың нақты анықтамасы оқулықтағыдай, 1–3 сөйлем; белгілер $...$ ішінде"
+    )
+
+
 class Understand(BaseModel):
+    theory: Theory
+    problem: str = Field(
+        description="Шешілетін есептің толық шарты: мұғалім есеп берсе — сол есеп; тек тақырып берсе — "
+        "тақырыпқа сай Қазақстан өмірінен өзің құрастырған бір есеп (сандары нақты)"
+    )
     steps: list[Step] = Field(min_length=3, max_length=7)
     final_answer: str = Field(description="Нақты соңғы жауап, өлшем бірлігімен")
     check: Check | None = Field(description="Жауап сандық болса — тексеру өрнегі, әйтпесе null")
     common_mistakes: list[str] = Field(min_length=2, max_length=3)
 
 
+# Ескі карточкалардағы өмірлік мысал белгішесі (жаңаларында оның орнына scene салынады)
+PICTURES = (
+    "taxi", "shop", "money", "bank", "house", "construction", "sport", "nature", "phone", "time",
+    "travel", "science", "school", "people", "statistics", "gift", "energy", "weather", "box", "food",
+)
+
+
+class SceneItem(BaseModel):
+    emoji: str = Field(
+        description="Бір эмодзи — мысалдағы нақты зат: ⚽ доп, 🥅 қақпа, 🏃 ойыншы, 🧱 қабырға, 👷 құрылысшы, 🪜 баспалдақ, "
+        "🚕 такси, 🏁 мәре, 🛒 себет, 🍎 алма, 🏠 үй, 🌳 ағаш, 🌾 егін, 💰 ақша, 📱 телефон, 🍕 пицца, 🦠 бактерия т.б.; "
+        "жай нүкте (мысалы тік бұрыштың төбесі) болса бос жол"
+    )
+    label: str = Field(description="Заттың қысқа аты не мәні (1–3 сөз), керек болмаса бос жол")
+    x: int = Field(ge=0, le=100, description="Солдан оңға қарай 0–100")
+    y: int = Field(ge=0, le=100, description="Төменнен жоғары қарай 0–100 (0 — жер беті)")
+    size: Literal["s", "m", "l"] = Field(description="Эмодзи өлшемі: s — кіші, m — орташа, l — басты зат")
+
+
+class SceneLine(BaseModel):
+    start: int = Field(ge=0, description="Басталатын заттың items ішіндегі нөмірі (0-ден)")
+    end: int = Field(ge=0, description="Аяқталатын заттың нөмірі")
+    label: str = Field(
+        description="Сызықтың жазуы: мәтіндегі сан өлшем бірлігімен («9 м», «12 км») немесе ізделетін шама «?»; керек болмаса бос"
+    )
+    style: Literal["solid", "dashed", "arrow"] = Field(
+        description="solid — белгілі өлшем, dashed — ізделетін не көмекші сызық, arrow — қозғалыс не өзгеріс бағыты"
+    )
+
+
+class Scene(BaseModel):
+    backdrop: Literal[BACKDROPS] = Field(
+        description="Орта: outdoor — аула, табиғат, егістік; field — футбол не спорт алаңы (үстінен көрініс); "
+        "street — көше, жол, көлік; site — құрылыс алаңы; room — үй іші, дүкен, сынып; water — өзен, көл, бассейн; "
+        "night — аспан, ғарыш, түн; paper — ақша, баға сияқты орта керек емес жағдай"
+    )
+    items: list[SceneItem] = Field(min_length=1, max_length=6)
+    lines: list[SceneLine] = Field(max_length=5)
+    right_angle: int = Field(description="Тік бұрыш тұрған заттың items ішіндегі нөмірі; тік бұрыш жоқ болса -1")
+
+
 class LifeExample(BaseModel):
     title: str
     text: str
+    scene: Scene = Field(
+        description="Осы мысалдың суреті: мысалдағы заттар эмодзимен, олардың арасындағы қашықтық не байланыс мәтіндегі сандармен"
+    )
+    fact: str = Field(
+        description="Мысалдағы негізгі математикалық байланыс қысқа формуламен $...$ ішінде, мысалы $y = 150x + 400$; керек болмаса бос жол"
+    )
 
 
 class GraphPoint(BaseModel):
@@ -285,12 +365,49 @@ class Solid3DVisual(BaseModel):
     data: Solid3DData
 
 
+class SequenceData(BaseModel):
+    kind: Literal["arithmetic", "geometric"] = Field(description="arithmetic — арифметикалық (+d), geometric — геометриялық (×q)")
+    first: float = Field(description="Бірінші мүше a₁ (геометриялықта b₁)")
+    step: float = Field(description="Арифметикалықта — айырым d, геометриялықта — еселік q")
+    count: int = Field(ge=3, le=10, description="Көрсетілетін мүшелер саны (3–10)")
+    unit: str = Field(description="Мүшенің өлшем бірлігі немесе заттың атауы: «₸», «бактерия», «орын»; керек болмаса бос жол")
+
+
+class SequenceVisual(BaseModel):
+    type: Literal["sequence"]
+    caption: str
+    data: SequenceData
+
+
+class FractionData(BaseModel):
+    part: int = Field(ge=0, le=100, description="Боялатын бөлік саны (алымы)")
+    whole: int = Field(ge=2, le=100, description="Тең бөліктер саны (бөлімі); пайызда 100")
+    style: Literal["pie", "grid", "bar"] = Field(description="pie — дөңгелек (пицца), grid — 10×10 тор (пайыз), bar — жолақ")
+    label: str = Field(description="Бөліктің жазуы, мысалы «25% жеңілдік» немесе «3/8 пицца»")
+
+
+class FractionVisual(BaseModel):
+    type: Literal["fraction"]
+    caption: str
+    data: FractionData
+
+
 class NoVisual(BaseModel):
     type: Literal["none"]
     caption: str
 
 
-Visual = Union[FunctionGraphVisual, GeometryVisual, NumberLineVisual, BarChartVisual, Solid3DVisual, NoVisual]
+Visual = Union[
+    FunctionGraphVisual, GeometryVisual, NumberLineVisual, BarChartVisual, Solid3DVisual, SequenceVisual, FractionVisual,
+    NoVisual,
+]
+
+
+def sequence_terms(data):
+    """Прогрессияның мүшелері (визуал мен тексеру үшін)."""
+    if data.kind == "arithmetic":
+        return [data.first + i * data.step for i in range(data.count)]
+    return [data.first * data.step**i for i in range(data.count)]
 
 
 class See(BaseModel):
@@ -349,8 +466,8 @@ SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжіриб
 
 Ережелер:
 1. Тіл: {language}. Сынып: {grade}. Барлық мәтін осы сынып оқушысына түсінікті болсын.
-2. Түсін: шешімді 3–7 қадамға бөл, әр қадамға «неге?» деген бір сөйлем жаз. Соңғы жауапты нақты бер. Сандық жауап болса, check өрісіне есептеуге болатын өрнек пен мәнін жаз. Оқушылар жиі жіберетін 2–3 қатені жаз.
-3. Көр: 1–2 өмірлік мысалды Қазақстан өмірінен ал (теңге, дүкен, такси, құрылыс, спорт, ауыл шаруашылығы). Ойдан шығарылған статистика мен факті жазба. Визуалды тек visual өрісі арқылы, рұқсат етілген типтермен бер.
+2. Түсін: кез келген тақырыпта ретімен — алдымен theory.formulas (тақырыптың негізгі формулалары 1–4, ең маңыздысы бірінші, LaTeX, әр әріптің мағынасымен), содан кейін theory.definition (тақырыптың нақты анықтамасы оқулықтағыдай, 1–3 сөйлем). Формуласы жоқ ұғым болса да, оны өрнектейтін негізгі қатынасты, теңдікті немесе белгілеуді формула ретінде жаз. Содан кейін problem — мысал есеп: мұғалім есеп берсе, сол есептің толық шарты; тек тақырып берсе, тақырыпқа сай Қазақстан өмірінен өзің құрастырған нақты сандары бар есеп. steps — сол есептің шешу жолы 3–7 қадам: формуланы қолдану арқылы, әр қадамға «неге?» деген бір сөйлем. Соңғы жауапты нақты бер. Сандық жауап болса, check өрісіне есептеуге болатын өрнек пен мәнін жаз. Оқушылар жиі жіберетін 2–3 қатені жаз.
+3. Көр: 1–2 өмірлік мысалды Қазақстан өмірінен ал (теңге, дүкен, такси, құрылыс, спорт, ауыл шаруашылығы). Әр мысалға scene — сол мысалдың өз суретін сал: backdrop — мысалдың ортасы; items — мысалда аталған нақты заттар эмодзимен (футбол → ⚽ доп, 🥅 қақпа, 🏃 ойыншы; құрылыс → 🧱, 👷; такси → 🚕, 🏁; дүкен → 🛒, 🍎), әр затқа қысқа label; lines — заттардың арасындағы қашықтық не байланыс, тек мысал мәтінінде бар сандармен («9 м», ізделетіні «?» — dashed); мәтінде жоқ сан ойдан қоспа. Сызықтың екі ұшы — зат немесе emoji бос нүкте; затты сызықтың ортасына қойма. Заттарды мысалдағыдай орналастыр, заттар бір-бірінің үстіне түспесін (арасы кемінде 10). Тікбұрышты үшбұрыш болса: тік бұрыштың төбесі — emoji бос нүкте, right_angle — соның нөмірі, бір катет көлденең (екі ұшының y-і бірдей), екіншісі тік (x-і бірдей), гипотенуза — ізделетін болса dashed. Мысалы, «ойыншы қақпадан тік бағытта 9 м, көлденең 12 м» → items: 🏃 ойыншы (x 15, y 15), бос нүкте (x 15, y 80), 🥅 қақпа (x 85, y 80); lines: 0→1 «9 м», 1→2 «12 м», 0→2 «?» dashed; right_angle: 1. «Саты қабырғадан 3 м жерде, 4 м биіктікке жетеді» → бос нүкте — қабырға түбі (x 75, y 10), 🧱 қабырға басы (x 75, y 85), 🪜 сатының табаны (x 25, y 10); lines: 2→0 «3 м», 0→1 «4 м», 2→1 «?» dashed; right_angle: 0. Сандары жоқ мысалда да заттарды сахнада көрсет (lines бос болуы мүмкін). fact — мысалдағы негізгі байланыс қысқа формуламен. Ойдан шығарылған статистика мен факті жазба. Тақырыпты көрнекі ететін визуалды міндетті түрде visual өрісі арқылы бер (type = "none" тек мүлде мүмкін болмаса).
 4. Тексер: {n} сұрақ құрастыр, А, В, С деңгейлеріне бөл. Әр сұрақта 4 нұсқа, біреуі ғана дұрыс. Қате нұсқалар типтік қателерге негізделсін. Әр сұраққа қысқа түсіндірме жаз.
 5. Формулаларды LaTeX түрінде $...$ ішінде жаз.
 6. Есеп түсініксіз, қате немесе математикаға қатысы жоқ болса, error өрісіне себебін жаз да, карточка жасама.
@@ -360,8 +477,8 @@ SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжіриб
 8. Күрделілік: {difficulty}. Сынып бағдарламасынан аспа.
 9. check.expression — тек сандар, + - * / ** жақшалар және sqrt() бар өрнек; айнымалы, теңдік белгісі, өлшем бірлігі болмасын. check.expected — сол өрнектің мәні. Тест сұрағындағы check дұрыс нұсқадағы санды тексереді. Жауапты міндетті түрде қайта есептеп шық.
 10. Әр сұрақта дұрыс нұсқа біреу ғана болсын, оның орны сұрақтан сұраққа өзгеріп отырсын. level мәні латын әрпімен: "A", "B" немесе "C"; сұрақтар A-дан C-ға қарай реттелсін, үш деңгей де болсын. Тест сұрақтары негізгі есепті қайталамасын: басқа сандар мен жағдайлар қолдан. Нұсқаларға тек жауаптың өзін жаз (сан мен өлшем бірлігі, мысалы «1600 ₸»): есептеу, формула немесе «=» белгісін жазба; төрт нұсқаның мәні әртүрлі болсын.
-11. Визуал түрін мазмұнға қарай таңда: функция, тәуелділік, тариф, қозғалыс (мысалы, y = kx + b, квадраттық функция) → function_graph — есепте сызықтық немесе басқа функция болса, міндетті түрде осы, functions ішінде сол функция, points ішінде есептің жауабы болатын нүкте; жазық фигуралар (үшбұрыш, төртбұрыш, шеңбер), Пифагор теоремасы, аудан, периметр, бұрыштар → geometry; кеңістік фигуралары (куб, параллелепипед, призма, пирамида, цилиндр, конус, шар) — олардың көлемі, бет ауданы, диагоналі, қимасы, жазбасы → міндетті түрде solid_3d; теңсіздік, сан аралығы, модуль → number_line; пайыз, үлес, бірнеше шаманы салыстыру, статистика → bar_chart.
-12. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. solid_3d — айналдырып көруге болатын 3D модель: shape — фигура түрі, a, b, height, radius, top — есептегі нақты өлшемдер (керегі жоқтары 0); призма мен пирамида табаны — дұрыс көпбұрыш (base_sides қабырға), тек төртбұрышты табанда b арқылы тіктөртбұрыш болады. Төбелердің аттары өзі қойылады: табаны A, B, C, D…, жоғарғы табаны A1, B1, C1…, пирамида төбесі S, табан центрі O, жоғарғы табан центрі O1; цилиндр мен қиық конуста A, B — төменгі табандағы диаметрдің ұштары, A1, B1 — олардың үстіндегі жоғарғы табан нүктелері; конуста S — төбесі, A, B — табан диаметрінің ұштары; шарда O — центр, A, B — диаметр ұштары, N — ең жоғарғы нүкте. segments ішіне есепке керек кесінділерді жаз (биіктік SO, диагональ AC1, радиус OA, апофема, жасаушы SA) және қырларға өлшем жазуын қой (мысалы a="A", b="B", label="4 см"); points — тек ЖАҢА нүктелер, аты төбелерден басқа (M, K, H…): кесінді бойындағы нүкте, мысалы BC ортасы M: a="B", b="C", t=0.5; төбелерді (A, B, S, O…) points-қа қайта жазба; керек болмаса points бос. sections — қима көпбұрышы (мысалы A, C, C1, A1); бет қима емес. Тек осы аттарды қолдан. Визуал қажет болмаса, type = "none".
+11. Визуал түрін мазмұнға қарай таңда: функция, тәуелділік, тариф, қозғалыс (мысалы, y = kx + b, квадраттық функция) → function_graph — есепте сызықтық немесе басқа функция болса, міндетті түрде осы, functions ішінде сол функция, points ішінде есептің жауабы болатын нүкте; жазық фигуралар (үшбұрыш, төртбұрыш, шеңбер), Пифагор теоремасы, аудан, периметр, бұрыштар → geometry; кеңістік фигуралары (куб, параллелепипед, призма, пирамида, цилиндр, конус, шар) — олардың көлемі, бет ауданы, диагоналі, қимасы, жазбасы → міндетті түрде solid_3d; арифметикалық және геометриялық прогрессия, тізбек, біркелкі өсу не еселеп көбею (жинақ, депозит, бактерия, отырғызу, баспалдақ) → міндетті түрде sequence; бір шаманың бөлігі — пайыз, бөлшек, үлес, ықтималдық, жеңілдік → fraction; теңсіздік, сан аралығы, модуль → number_line; бірнеше шаманы салыстыру, статистика → bar_chart.
+12. visual: function_graph үшін functions ішіне x айнымалысы бар Python өрнегін жаз (мысалы 150*x+400, x**2-4), x_range мен y_range графиктің маңызды бөлігін толық көрсетсін, points — маңызды нүктелер. geometry үшін нүкте координаталары нақты өлшемдерге пропорционал болсын (мысалы, катеттері 3 және 4 болса: (0;0), (3;0), (0;4)), segments — кесінділер, right_angles — тік бұрыштар; кесіндінің әріптік белгісін (a, b, c) labels-ке бөлек жазба, segment.label-ге «a = 3 см» түрінде жаз; labels — тек кесіндіге қатысы жоқ қосымша жазулар. number_line: range, points, intervals. bar_chart: labels пен values саны бірдей. sequence: kind, first (бірінші мүше), step (d немесе q), count (3–10 мүше, мүшелер 10 000 000-нан аспасын), unit; оқушы мүшелердің бірінен соң бірі өсіп шыққанын анимациямен көреді. fraction: part/whole (мысалы 25% → part=25, whole=100, style="grid"; 3/8 пицца → part=3, whole=8, style="pie"; жолақ — style="bar"), label. solid_3d — айналдырып көруге болатын 3D модель: shape — фигура түрі, a, b, height, radius, top — есептегі нақты өлшемдер (керегі жоқтары 0); призма мен пирамида табаны — дұрыс көпбұрыш (base_sides қабырға), тек төртбұрышты табанда b арқылы тіктөртбұрыш болады. Төбелердің аттары өзі қойылады: табаны A, B, C, D…, жоғарғы табаны A1, B1, C1…, пирамида төбесі S, табан центрі O, жоғарғы табан центрі O1; цилиндр мен қиық конуста A, B — төменгі табандағы диаметрдің ұштары, A1, B1 — олардың үстіндегі жоғарғы табан нүктелері; конуста S — төбесі, A, B — табан диаметрінің ұштары; шарда O — центр, A, B — диаметр ұштары, N — ең жоғарғы нүкте. segments ішіне есепке керек кесінділерді жаз (биіктік SO, диагональ AC1, радиус OA, апофема, жасаушы SA) және қырларға өлшем жазуын қой (мысалы a="A", b="B", label="4 см"); points — тек ЖАҢА нүктелер, аты төбелерден басқа (M, K, H…): кесінді бойындағы нүкте, мысалы BC ортасы M: a="B", b="C", t=0.5; төбелерді (A, B, S, O…) points-қа қайта жазба; керек болмаса points бос. sections — қима көпбұрышы (мысалы A, C, C1, A1); бет қима емес. Тек осы аттарды қолдан. Визуал қажет болмаса, type = "none".
 13. title — карточканың қысқа атауы (тақырып пен өмірлік жағдай), topic — оқу бағдарламасындағы тақырып атауы, section — algebra немесе geometry, grade = {grade}."""
 
 USER_PROMPT = """Есеп немесе тақырып:
@@ -444,6 +561,16 @@ def _check_see(see):
             problems.append("function_graph: x_range және y_range өсу ретімен жазылуы керек.")
     if visual.type == "solid_3d":
         problems += solid_problems(visual.data)
+    if visual.type == "sequence":
+        data = visual.data
+        if data.kind == "geometric" and (data.step == 0 or data.first == 0):
+            problems.append("sequence: геометриялық прогрессияда first пен step нөл болмауы керек.")
+        elif max(abs(t) for t in sequence_terms(data)) > 1e7:
+            problems.append("sequence: мүшелер тым үлкен (10 000 000-нан аспасын) — count-ты азайт.")
+    if visual.type == "fraction" and visual.data.part > visual.data.whole:
+        problems.append("fraction: part whole-дан аспауы керек.")
+    for n, example in enumerate(see.life_examples, 1):
+        problems += [f"{n}-мысалдың scene өрісі: {m}" for m in scene_problems(example.scene.model_dump(), text=f"{example.title} {example.text}")]
     return problems
 
 

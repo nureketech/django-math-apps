@@ -1,10 +1,17 @@
 {% load i18n ui %}<div class="space-y-6" data-math>
   <div class="grid gap-4 sm:grid-cols-2">
     {% for ex in s.life_examples %}
-    <div class="rounded-2xl bg-violet-50/70 p-4 ring-1 ring-violet-100">
-      <p class="flex items-center gap-2 font-semibold text-violet-700">{% icon "map-pin" "size-5" %}{{ ex.title }}</p>
-      <p class="mt-1.5 text-slate-700">{{ ex.text }}</p>
-    </div>
+    <article class="overflow-hidden rounded-2xl bg-violet-50/60 ring-1 ring-violet-100">
+      {% if ex.scene %}<div class="border-b border-violet-100">{% scene ex.scene ex.title %}</div>{% endif %}
+      <div class="flex gap-4 p-4">
+        {% if not ex.scene and ex.picture %}{% picture ex.picture %}{% endif %}
+        <div class="min-w-0">
+          <p class="font-bold text-violet-800">{{ ex.title }}</p>
+          <p class="mt-1 text-slate-700">{{ ex.text }}</p>
+          {% if ex.fact %}<p class="mt-2 inline-block max-w-full overflow-x-auto rounded-lg bg-white px-3 py-1.5 text-slate-900 ring-1 ring-violet-100">{{ ex.fact }}</p>{% endif %}
+        </div>
+      </div>
+    </article>
     {% endfor %}
   </div>
   {% if s.visual and s.visual.type != "none" %}{% include "core/partials/visual.html" with visual=s.visual %}{% endif %}

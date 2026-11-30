@@ -332,6 +332,8 @@
       number_line: { range: [-5, 5], points: [], intervals: [] },
       bar_chart: { labels: ["А", "Б"], values: [1, 2], unit: "" },
       solid_3d: { shape: "cube", base_sides: 4, a: 4, b: 4, height: 4, radius: 0, top: 0, points: [], segments: [], sections: [] },
+      sequence: { kind: "arithmetic", first: 2, step: 3, count: 6, unit: "" },
+      fraction: { part: 1, whole: 4, style: "pie", label: "" },
     };
     var SOLID_EXTRAS = ["points", "segments", "sections"];
     var EMPTY_CHECK = function () { return { expression: "", expected: "" }; };
@@ -354,10 +356,17 @@
             this.kind = "understand";
             if (!d.check) d.check = EMPTY_CHECK();
             d.common_mistakes = d.common_mistakes || [];
+            d.theory = d.theory || { definition: "", formulas: [] };
+            d.theory.formulas = d.theory.formulas || [];
+            d.problem = d.problem || "";
           } else {
             this.kind = "see";
             d = d || {};
-            d.life_examples = d.life_examples || [];
+            d.life_examples = (d.life_examples || []).map(function (ex) {
+              var clean = { title: ex.title || "", text: ex.text || "", fact: ex.fact || "", scene: ex.scene ? normScene(ex.scene) : null };
+              if (ex.picture) clean.picture = ex.picture; // ескі карточканың белгішесі
+              return clean;
+            });
             d.visual = d.visual || { type: "none", caption: "" };
             if (d.visual.type !== "none" && (!d.visual.data || typeof d.visual.data !== "object")) {
               d.visual.data = deepCopy(VISUAL_DEFAULTS[d.visual.type]);
@@ -410,6 +419,73 @@
           var item = list.splice(i, 1)[0];
           list.splice(j, 0, item);
         },
+        newScene: NEW_SCENE,
+        newExample: function () { return { title: "", text: "", fact: "", scene: NEW_SCENE() }; },
+        // Затты өшіргенде оған жалғанған сызықтар да кетеді, қалғандарының нөмірі жылжиды
+        removeSceneItem: function (scene, i) {
+          scene.items.splice(i, 1);
+          scene.lines = scene.lines
+            .filter(function (l) { return Number(l.start) !== i && Number(l.end) !== i; })
+            .map(function (l) {
+              l.start = Number(l.start) > i ? Number(l.start) - 1 : Number(l.start);
+              l.end = Number(l.end) > i ? Number(l.end) - 1 : Number(l.end);
+              return l;
+            });
+          var r = Number(scene.right_angle);
+          scene.right_angle = r === i ? -1 : r > i ? r - 1 : r;
+        },
+        addSceneLine: function (scene) {
+          var n = scene.items.length;
+          scene.lines.push({ start: 0, end: n > 1 ? 1 : 0, label: "", style: "solid" });
+        },
+      };
+    });
+
+    /* Өмірлік мысалдың суреті (сахна) — core/scenes.py салады */
+    function NEW_SCENE() {
+      return { backdrop: "paper", items: [{ emoji: "⭐", label: "", x: 50, y: 50, size: "l" }], lines: [], right_angle: -1 };
+    }
+    function normScene(sc) {
+      return {
+        backdrop: sc.backdrop || "paper",
+        items: (sc.items || []).map(function (it) {
+          return { emoji: it.emoji || "", label: it.label || "", x: Number(it.x) || 0, y: Number(it.y) || 0, size: it.size || "m" };
+        }),
+        lines: (sc.lines || []).map(function (l) {
+          return { start: Number(l.start) || 0, end: Number(l.end) || 0, label: l.label || "", style: l.style || "solid" };
+        }),
+        right_angle: sc.right_angle === undefined || sc.right_angle === null ? -1 : Number(sc.right_angle),
+      };
+    }
+
+    // Өңдеу кезінде суретті серверден алдын ала көрсету (өзгерген соң 250 мс күтіп)
+    Alpine.data("scenePreview", function () {
+      var timer = null;
+      var last = "";
+      var url = "";
+      return {
+        svg: "",
+        init: function () { url = this.$el.dataset.url; },
+        load: function (scene, title) {
+          var self = this;
+          var body = JSON.stringify({ scene: scene, title: title || "" }); // барлық өрісті оқиды → кез келген өзгерісте қайта шақырылады
+          if (!scene) { this.svg = ""; last = ""; return; }
+          if (body === last) return;
+          clearTimeout(timer);
+          timer = setTimeout(function () {
+            last = body;
+            var meta = document.querySelector('meta[name="csrf-token"]');
+            fetch(url, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json", "X-CSRFToken": meta ? meta.content : "" },
+              body: body,
+            })
+              .then(function (r) { return r.ok ? r.text() : ""; })
+              .then(function (html) { self.svg = html; })
+              .catch(function () {});
+          }, 250);
+        },
       };
     });
 
@@ -418,8 +494,29 @@
       var board = null;
       var fns = [];
       return {
-        x: 0, min: 0, max: 1, step: 1, xUnit: "", yUnit: "", ready: false,
+        x: 0, min: 0, max: 1, step: 1, xUnit: "", yUnit: "", ready: false, playing: false,
         fmt: fmt,
+        /* ▶ Нүкте график бойымен басынан соңына дейін жүреді (тәуелділік қалай өзгеретінін көру үшін) */
+        play: function () {
+          var self = this;
+          if (this.playing) { this.stop(); return; }
+          this.playing = true;
+          var start = null, duration = 4500, from = this.min, to = this.max;
+          var tick = function (t) {
+            if (!self.playing) return;
+            if (start === null) start = t;
+            var k = Math.min(1, (t - start) / duration);
+            var raw = from + (to - from) * k;
+            self.x = Math.round(raw / self.step) * self.step;
+            if (k < 1) self.frame = requestAnimationFrame(tick);
+            else self.playing = false;
+          };
+          this.frame = requestAnimationFrame(tick);
+        },
+        stop: function () {
+          this.playing = false;
+          if (this.frame) cancelAnimationFrame(this.frame);
+        },
         init: function () {
           var self = this;
           var d = readJson(this.$el).data;
@@ -539,30 +636,60 @@
           });
           var dist = function (a, b) { return Math.hypot(a.X() - b.X(), a.Y() - b.Y()); };
 
-          (data.segments || []).forEach(function (s) {
+          // ЖИ кейде кесіндінің атын (a, b, c) өлшемінің дәл қасына бөлек жазады — екеуі бір-бірінің үстіне түседі.
+          // Мұндай қысқа жазуды кесіндінің өз жазуына қосамыз: «b = 8 см».
+          var freeLabels = (data.labels || []).slice();
+          var segName = {};
+          (data.segments || []).forEach(function (s, idx) {
+            var A = byName[s.a], B = byName[s.b];
+            if (!A || !B) return;
+            var mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+            var best = -1, bestD = size * 0.18;
+            freeLabels.forEach(function (l, li) {
+              if (!l || String(l.text || "").trim().length > 3) return;
+              var d = Math.hypot(l.x - mx, l.y - my);
+              if (d < bestD) { bestD = d; best = li; }
+            });
+            if (best >= 0) { segName[idx] = String(freeLabels[best].text).trim(); freeLabels[best] = null; }
+          });
+
+          (data.segments || []).forEach(function (s, idx) {
             var A = P[s.a], B = P[s.b];
             if (!A || !B) return;
             board.create("segment", [A, B], { strokeColor: COLORS.violetDark, strokeWidth: 3, highlight: false, fixed: true });
             var original = dist(A, B);
-            var unit = (s.label || "").replace(/^[\s\d.,]+/, "").trim();
-            var offset = size * 0.07;
-            var pos = function () {
+            // label: «8 см», «b = 8 см», «?» немесе бос
+            var m = /^\s*(?:([^=]{1,12}?)\s*=\s*)?(-?[\d.,]+)?\s*(.*)$/.exec(s.label || "");
+            var name = (m[1] || segName[idx] || "").trim();
+            var unit = m[2] ? m[3].trim() : "";
+            var shown = m[1] || !name ? s.label || "" : name + " = " + (s.label || "?");
+            if (!s.label && name) shown = name;
+            var offset = size * 0.06;
+            var normal = function () {
               var mx = (A.X() + B.X()) / 2, my = (A.Y() + B.Y()) / 2;
               var nx = -(B.Y() - A.Y()), ny = B.X() - A.X();
               var len = Math.hypot(nx, ny) || 1;
               nx /= len; ny /= len;
               if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
-              return [mx + nx * offset, my + ny * offset];
+              return [mx, my, nx, ny];
             };
+            var pos = function () {
+              var n = normal();
+              return [n[0] + n[2] * offset, n[1] + n[3] * offset];
+            };
+            // Жазу кесіндінің сыртқы жағына қарай «өседі» — ұзын жазу («c = 10 см») сызықтың үстіне түспейді
+            var n0 = normal();
+            var anchorX = n0[2] > 0.3 ? "left" : n0[2] < -0.3 ? "right" : "middle";
+            var anchorY = n0[3] > 0.3 ? "bottom" : n0[3] < -0.3 ? "top" : "middle";
             board.create("text", [
               function () { return pos()[0]; },
               function () { return pos()[1]; },
               function () {
                 var L = dist(A, B);
-                if (Math.abs(L - original) < 1e-9 && s.label) return s.label;
-                return fmt(L) + (unit ? " " + unit : "");
+                if (Math.abs(L - original) < 1e-9 && shown) return shown;
+                return (name ? name + " = " : "") + fmt(L) + (unit ? " " + unit : "");
               },
-            ], { anchorX: "middle", anchorY: "middle", fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
+            ], { anchorX: anchorX, anchorY: anchorY, fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
           });
 
           (data.circles || []).forEach(function (c) {
@@ -576,8 +703,8 @@
               fillColor: COLORS.emerald, fillOpacity: 0.18, strokeColor: COLORS.emerald, highlight: false, fixed: true,
             });
           });
-          (data.labels || []).forEach(function (l) {
-            board.create("text", [l.x, l.y, l.text], { fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
+          freeLabels.forEach(function (l) {
+            if (l) board.create("text", [l.x, l.y, l.text], { fontSize: 15, strokeColor: COLORS.ink, fixed: true, highlight: false });
           });
         },
         reset: function () {
@@ -1752,6 +1879,233 @@
             })
             .catch(function () { self.pending = null; self.error = "Байланыс үзілді. Қайта басыңыз."; })
             .finally(function () { self.sending = false; });
+        },
+      };
+    });
+  });
+
+  /* ---------------------------------------------------------- Прогрессия және бөлшек (анимациялы визуалдар)
+     sequenceViz: мүшелер бірінен соң бірі өсіп шығады; кіші бүтін сандарда әр бірлік нүкте болып «көбейеді».
+     fractionViz: бүтіннің бөліктері (дөңгелек, 10×10 тор, жолақ) біртіндеп боялады. */
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var SUB_DIGITS = "₀₁₂₃₄₅₆₇₈₉";
+
+  function svgEl(tag, attrs, parent) {
+    var el = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    if (parent) parent.appendChild(el);
+    return el;
+  }
+  function subscript(n) {
+    return String(n).split("").map(function (c) { return SUB_DIGITS[+c] || c; }).join("");
+  }
+  function reducedMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function inPrint(el) {
+    return !!el.closest(".print-sheet");
+  }
+
+  document.addEventListener("alpine:init", function () {
+    Alpine.data("sequenceViz", function () {
+      var cols = [];
+      return {
+        n: 1, count: 0, unit: "", kind: "arithmetic", first: 0, step: 0, symbol: "a",
+        fmt: fmt,
+        sub: subscript,
+        init: function () {
+          var self = this;
+          var d = readJson(this.$el).data;
+          this.kind = d.kind;
+          this.first = d.first;
+          this.step = d.step;
+          this.count = d.count;
+          this.unit = d.unit || "";
+          this.symbol = d.kind === "geometric" ? "b" : "a";
+          this.n = this.count;
+          // SVG-де offsetWidth жоқ, сондықтан көрінуді биіктігі белгілі сыртқы div бойынша тексереміз
+          whenVisible(this.$refs.stage, function () {
+            self.draw();
+            if (inPrint(self.$el) || reducedMotion()) self.showAll();
+            else self.play();
+          });
+          this.$watch("n", function () { self.highlight(); });
+          // Ені өзгерсе (терезе, проектор режимі) — анимациясыз қайта саламыз
+          new ResizeObserver(function () {
+            var w = self.$refs.stage.clientWidth;
+            if (cols.length && self.drawnWidth && w && Math.abs(w - self.drawnWidth) > 2) {
+              self.draw();
+              self.showAll();
+            }
+          }).observe(this.$refs.stage);
+        },
+        term: function (k) {
+          return this.kind === "geometric" ? this.first * Math.pow(this.step, k - 1) : this.first + (k - 1) * this.step;
+        },
+        sum: function (k) {
+          var s = 0;
+          for (var i = 1; i <= k; i++) s += this.term(i);
+          return s;
+        },
+        label: function () {
+          return this.kind === "geometric" ? "Геометриялық прогрессия · q = " + fmt(this.step) : "Арифметикалық прогрессия · d = " + fmt(this.step);
+        },
+        formula: function () {
+          if (this.kind === "geometric") return "bₙ = b₁ · qⁿ⁻¹ = " + fmt(this.first) + " · " + fmt(this.step) + "ⁿ⁻¹";
+          return "aₙ = a₁ + (n − 1)·d = " + fmt(this.first) + " + (n − 1)·" + fmt(this.step);
+        },
+        draw: function () {
+          var svg = this.$refs.svg;
+          var W = this.$refs.stage.clientWidth || 600, H = this.$refs.stage.clientHeight || 300;
+          this.drawnWidth = W;
+          svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+          svg.textContent = "";
+          cols = [];
+          var terms = [];
+          for (var k = 1; k <= this.count; k++) terms.push(this.term(k));
+          var top = 34, bottom = 30, plotH = H - top - bottom;
+          var cw = W / this.count;
+          var maxV = Math.max.apply(null, terms.concat([0])), minV = Math.min.apply(null, terms.concat([0]));
+          var span = maxV - minV || 1;
+          var baseY = top + plotH * (maxV / span);
+          var items = terms.every(function (t) { return t >= 0 && t <= 64 && Math.abs(t - Math.round(t)) < 1e-9; }) && maxV > 0;
+          // Нүктелер режимі: ең үлкен мүше бағанға сыятындай нүкте өлшемі
+          var r = 0, perRow = 1;
+          if (items) {
+            for (r = 16; r >= 2.5; r -= 0.5) {
+              perRow = Math.max(1, Math.floor((cw - 10) / (2 * r + 3)));
+              if (Math.ceil(maxV / perRow) * (2 * r + 3) <= plotH) break;
+            }
+          }
+          svgEl("line", { x1: 0, y1: baseY, x2: W, y2: baseY, stroke: "#cbd5e1", "stroke-width": 1.5 }, svg);
+          for (var i = 0; i < this.count; i++) {
+            var v = terms[i], cx = cw * i + cw / 2;
+            var g = svgEl("g", { class: "seq-col" }, svg);
+            if (items) {
+              var gap = 2 * r + 3, rowW = Math.min(perRow, Math.max(1, v)) * gap;
+              for (var j = 0; j < Math.round(v); j++) {
+                var row = Math.floor(j / perRow), colIdx = j % perRow;
+                var dot = svgEl("circle", {
+                  cx: cx - rowW / 2 + gap / 2 + colIdx * gap, cy: baseY - gap / 2 - row * gap, r: r,
+                  class: "seq-dot", fill: i % 2 ? "#8b5cf6" : "#6366f1",
+                }, g);
+                dot.style.transitionDelay = Math.min(j * 22, 700) + "ms";
+              }
+            } else {
+              var h = Math.abs(v) / span * plotH;
+              svgEl("rect", {
+                x: cx - Math.min(cw * 0.32, 34), y: v >= 0 ? baseY - h : baseY, width: Math.min(cw * 0.64, 68), height: Math.max(h, 1),
+                rx: 6, class: "seq-bar", fill: i % 2 ? "#8b5cf6" : "#6366f1",
+              }, g);
+            }
+            var valueY = v >= 0 ? baseY - (items ? Math.ceil(Math.max(v, 1) / perRow) * (2 * r + 3) : Math.abs(v) / span * plotH) - 8 : baseY + Math.abs(v) / span * plotH + 16;
+            var valueText = svgEl("text", { x: cx, y: Math.max(14, valueY), "text-anchor": "middle", class: "seq-value" }, g);
+            valueText.textContent = fmt(v);
+            var name = svgEl("text", { x: cx, y: H - 8, "text-anchor": "middle", class: "seq-name" }, svg);
+            name.textContent = this.symbol + subscript(i + 1);
+            if (i > 0) {
+              var badge = svgEl("text", { x: cw * i, y: top - 14, "text-anchor": "middle", class: "seq-step" }, g);
+              badge.textContent = this.kind === "geometric" ? "×" + fmt(this.step) : (this.step >= 0 ? "+" : "−") + fmt(Math.abs(this.step));
+            }
+            cols.push(g);
+          }
+          this.highlight();
+        },
+        highlight: function () {
+          var n = this.n;
+          cols.forEach(function (g, i) {
+            g.classList.toggle("seq-dim", i >= n);
+            g.classList.toggle("seq-current", i === n - 1);
+          });
+        },
+        showAll: function () {
+          cols.forEach(function (g) { g.classList.add("seq-on"); });
+        },
+        play: function () {
+          var self = this;
+          clearTimeout(this.timer);
+          this.n = this.count;
+          cols.forEach(function (g) { g.classList.remove("seq-on"); });
+          var i = 0;
+          var next = function () {
+            if (i >= cols.length) return;
+            cols[i].classList.add("seq-on");
+            i += 1;
+            self.timer = setTimeout(next, 650);
+          };
+          this.timer = setTimeout(next, 250);
+        },
+      };
+    });
+
+    Alpine.data("fractionViz", function () {
+      var cells = [];
+      return {
+        part: 0, whole: 1, style: "pie", label: "",
+        init: function () {
+          var self = this;
+          var d = readJson(this.$el).data;
+          this.part = d.part;
+          this.whole = d.whole;
+          this.style = d.style;
+          this.label = d.label || "";
+          // Сызба viewBox бойынша масштабталады: өлшемді күтпей салып, анимацияны көрінгенде бастаймыз
+          // (SVG-де offsetWidth жоқ, сондықтан whenVisible сыртқы div-ке қойылады)
+          this.draw();
+          whenVisible(this.$el, function () {
+            if (inPrint(self.$el) || reducedMotion()) self.fillAll();
+            else self.play();
+          });
+        },
+        percentText: function () {
+          return fmt(Math.round((1000 * this.part) / this.whole) / 10) + "%";
+        },
+        draw: function () {
+          var svg = this.$refs.svg;
+          svg.textContent = "";
+          cells = [];
+          var n = this.whole, i;
+          if (this.style === "pie") {
+            svg.setAttribute("viewBox", "0 0 240 240");
+            var cx = 120, cy = 120, R = 108;
+            for (i = 0; i < n; i++) {
+              var a0 = -Math.PI / 2 + (2 * Math.PI * i) / n, a1 = -Math.PI / 2 + (2 * Math.PI * (i + 1)) / n;
+              var large = a1 - a0 > Math.PI ? 1 : 0;
+              var d = "M" + cx + " " + cy + " L" + (cx + R * Math.cos(a0)) + " " + (cy + R * Math.sin(a0)) +
+                " A" + R + " " + R + " 0 " + large + " 1 " + (cx + R * Math.cos(a1)) + " " + (cy + R * Math.sin(a1)) + " Z";
+              cells.push(svgEl("path", { d: d, class: "frac-cell", stroke: "#fff", "stroke-width": n > 40 ? 0.5 : 2 }, svg));
+            }
+          } else if (this.style === "grid") {
+            var colsN = n === 100 ? 10 : Math.ceil(Math.sqrt(n));
+            var rowsN = Math.ceil(n / colsN), size = 22, gap = 3;
+            svg.setAttribute("viewBox", "0 0 " + (colsN * (size + gap) + gap) + " " + (rowsN * (size + gap) + gap));
+            for (i = 0; i < n; i++) {
+              cells.push(svgEl("rect", { x: gap + (i % colsN) * (size + gap), y: gap + Math.floor(i / colsN) * (size + gap), width: size, height: size, rx: 4, class: "frac-cell" }, svg));
+            }
+          } else {
+            svg.setAttribute("viewBox", "0 0 320 70");
+            var w = 312 / n;
+            for (i = 0; i < n; i++) {
+              cells.push(svgEl("rect", { x: 4 + i * w, y: 10, width: Math.max(w - 2, 1), height: 50, rx: n > 30 ? 1 : 6, class: "frac-cell" }, svg));
+            }
+          }
+        },
+        fillAll: function () {
+          var part = this.part;
+          cells.forEach(function (c, i) { c.classList.toggle("frac-on", i < part); });
+        },
+        play: function () {
+          var self = this;
+          clearTimeout(this.timer);
+          cells.forEach(function (c) { c.classList.remove("frac-on"); });
+          var i = 0, delay = Math.max(15, Math.min(160, 1600 / Math.max(this.part, 1)));
+          var next = function () {
+            if (i >= self.part || i >= cells.length) return;
+            cells[i].classList.add("frac-on");
+            i += 1;
+            self.timer = setTimeout(next, delay);
+          };
+          this.timer = setTimeout(next, 250);
         },
       };
     });

@@ -26,6 +26,7 @@ from qrcode.image.svg import SvgPathImage
 from . import ai, checker, forms, images, live
 from .forms import CardCreateForm, RegisterForm
 from .models import Assignment, Attempt, Card, Report, SurveyResponse, TeacherProfile
+from .scenes import render_scene
 
 User = get_user_model()
 
@@ -332,6 +333,22 @@ def card_block_edit(request, pk, block):
     if block not in BLOCKS:
         raise Http404
     return block_response(request, card, block, edit=True)
+
+
+@login_required
+@require_POST
+def scene_preview(request):
+    """«Көр» блогын өңдегенде өмірлік мысал суретінің алдын ала көрінісі (SVG)."""
+    if len(request.body) > 20_000:
+        return HttpResponse(status=413)
+    try:
+        payload = json.loads(request.body or b"{}")
+    except ValueError:
+        return HttpResponse(status=400)
+    if not isinstance(payload, dict):
+        return HttpResponse(status=400)
+    svg = render_scene(payload.get("scene"), title=str(payload.get("title") or "")[:200])
+    return HttpResponse(svg, content_type="text/html; charset=utf-8")
 
 
 @login_required

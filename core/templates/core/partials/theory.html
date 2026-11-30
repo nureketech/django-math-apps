@@ -1,0 +1,20 @@
+{% load i18n ui %}{# Түсін: алдымен формула(лар), содан кейін анықтама (мұғалім, проектор, оқушы беттері) #}
+{% if u.theory.definition or u.theory.formulas %}
+<section class="mb-6 rounded-2xl bg-sky-50/70 p-5 ring-1 ring-sky-100" aria-label="{% translate 'Формула және анықтама' %}">
+  {% if u.theory.formulas %}
+  <p class="flex items-center gap-2 text-sm font-bold tracking-wide text-sky-700 uppercase">{% icon "calculator" "size-4" %}{% if u.theory.formulas|length > 1 %}{% translate "Формулалар" %}{% else %}{% translate "Формула" %}{% endif %}</p>
+  <ul class="mt-2 grid gap-3 {% if u.theory.formulas|length > 1 %}sm:grid-cols-2{% endif %}">
+    {% for f in u.theory.formulas %}
+    <li class="rounded-xl bg-white p-4 ring-1 ring-sky-100">
+      <div class="theory-formula overflow-x-auto text-xl text-slate-900">$${{ f.latex }}$$</div>
+      {% if f.meaning %}<p class="mt-1 text-sm text-slate-600">{{ f.meaning }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if u.theory.definition %}
+  <p class="{% if u.theory.formulas %}mt-4 {% endif %}flex items-center gap-2 text-sm font-bold tracking-wide text-sky-700 uppercase">{% icon "book-open" "size-4" %}{% translate "Анықтама" %}</p>
+  <p class="mt-1.5 text-lg text-slate-900">{{ u.theory.definition }}</p>
+  {% endif %}
+</section>
+{% endif %}

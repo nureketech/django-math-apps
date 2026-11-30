@@ -1,6 +1,14 @@
 {% load i18n ui %}{# Түсін: қадамдар «Келесі қадам» батырмасымен бір-бірден ашылады (мұғалім мен оқушыға ортақ) #}
 <div x-data="steps({{ u.steps|length }})" data-math @keydown.right.window="if (document.documentElement.classList.contains('projector') && $el.offsetParent) next()" @keydown.page-down.window="if (document.documentElement.classList.contains('projector') && $el.offsetParent) next()">
   {% if card.image %}{% include "core/partials/problem_image.html" %}{% endif %}
+  {% include "core/partials/theory.html" %}
+  {% if u.problem %}
+  <section class="mb-6 rounded-2xl bg-amber-50/70 p-5 ring-1 ring-amber-100">
+    <p class="flex items-center gap-2 text-sm font-bold tracking-wide text-amber-700 uppercase">{% icon "pencil-square" "size-4" %}{% translate "Мысал есеп" %}</p>
+    <p class="mt-1.5 text-lg text-slate-900">{{ u.problem }}</p>
+  </section>
+  <p class="mb-3 text-sm font-bold tracking-wide text-slate-500 uppercase">{% translate "Шешу жолы" %}</p>
+  {% endif %}
   <ol class="space-y-4">
     {% for step in u.steps %}
     <li x-show="shown >= {{ forloop.counter }}" {% if not forloop.first %}x-cloak{% endif %} x-transition:enter="transition duration-300 ease-out" x-transition:enter-start="translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100" class="flex gap-4">

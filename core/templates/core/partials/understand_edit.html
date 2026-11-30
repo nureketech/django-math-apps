@@ -3,6 +3,24 @@
   {{ data|json_script }}
   <input type="hidden" name="payload" :value="payload()">
 
+  <fieldset class="space-y-3 rounded-xl bg-sky-50/60 p-4 ring-1 ring-sky-100">
+    <legend class="label px-1">{% translate "Формула және анықтама" %}</legend>
+    <template x-for="(f, i) in data.theory.formulas" :key="i">
+      <div class="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+        <input class="input font-mono" x-model="f.latex" placeholder="a_n = a_1 + (n-1)d" aria-label="{% translate 'Формула (LaTeX)' %}">
+        <input class="input" x-model="f.meaning" placeholder="{% translate 'Әріптердің мағынасы' %}" aria-label="{% translate 'Мағынасы' %}">
+        <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="remove(data.theory.formulas, i)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+      </div>
+    </template>
+    <button type="button" class="btn btn-secondary text-sm" x-show="data.theory.formulas.length < 6" @click="add(data.theory.formulas, { latex: '', meaning: '' })">{% icon "plus" "size-4" %}{% translate "Формула қосу" %}</button>
+    <textarea class="input" rows="3" x-model="data.theory.definition" placeholder="{% translate 'Тақырыптың анықтамасы (белгілер $...$ ішінде)' %}" aria-label="{% translate 'Анықтама' %}"></textarea>
+  </fieldset>
+
+  <div>
+    <label class="label" for="problem-text">{% translate "Мысал есеп (шешу жолы көрсетілетін есептің шарты)" %}</label>
+    <textarea id="problem-text" class="input" rows="3" x-model="data.problem"></textarea>
+  </div>
+
   <fieldset class="space-y-3">
     <legend class="label">{% translate "Шешім қадамдары" %}</legend>
     <template x-for="(step, i) in data.steps" :key="i">

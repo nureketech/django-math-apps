@@ -12,9 +12,90 @@
           <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="remove(data.life_examples, i)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
         </div>
         <textarea class="input" rows="2" x-model="ex.text"></textarea>
+        <input class="input" x-model="ex.fact" placeholder="{% translate 'Негізгі байланыс, мысалы $y = 150x + 400$' %}" aria-label="{% translate 'Формула' %}">
+
+        {# Мысалдың суреті: орта + эмодзи заттар + өлшемі жазылған сызықтар #}
+        <div class="rounded-xl bg-white p-3 ring-1 ring-slate-200" x-data="scenePreview" data-url="{% url 'scene_preview' %}" x-effect="load(ex.scene, ex.title)">
+          <template x-if="!ex.scene">
+            <button type="button" class="btn btn-secondary text-sm" @click="ex.scene = newScene()">{% icon "photo" "size-4" %}{% translate "Сурет қосу" %}</button>
+          </template>
+          <template x-if="ex.scene">
+            <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
+              <div class="min-w-0 space-y-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700">{% icon "photo" "size-4" %}{% translate "Сурет" %}</span>
+                  <select class="input min-h-9 w-auto py-1 text-sm" x-model="ex.scene.backdrop" aria-label="{% translate 'Ортасы' %}">
+                    <option value="outdoor">{% translate "Орта: аула, табиғат" %}</option>
+                    <option value="field">{% translate "Орта: спорт алаңы" %}</option>
+                    <option value="street">{% translate "Орта: көше, жол" %}</option>
+                    <option value="site">{% translate "Орта: құрылыс алаңы" %}</option>
+                    <option value="room">{% translate "Орта: үй іші, дүкен" %}</option>
+                    <option value="water">{% translate "Орта: су, өзен" %}</option>
+                    <option value="night">{% translate "Орта: аспан, түн" %}</option>
+                    <option value="paper">{% translate "Орта: тор көз парақ" %}</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1.5">
+                  <p class="text-xs font-semibold text-slate-500">{% translate "Заттар" %} <span class="font-normal">— {% translate "x: солдан оңға, y: төменнен жоғары (0–100)" %}</span></p>
+                  <template x-for="(it, j) in ex.scene.items" :key="j">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="w-5 text-right text-xs font-bold text-slate-400" x-text="j + 1"></span>
+                      <input class="input w-14 px-1 text-center text-xl" x-model="it.emoji" maxlength="8" placeholder="•" aria-label="{% translate 'Эмодзи' %}">
+                      <input class="input min-w-0 flex-1 basis-28" x-model="it.label" maxlength="24" placeholder="{% translate 'Жазуы' %}" aria-label="{% translate 'Жазуы' %}">
+                      <input class="input w-16 px-2" type="number" min="0" max="100" x-model.number="it.x" aria-label="x">
+                      <input class="input w-16 px-2" type="number" min="0" max="100" x-model.number="it.y" aria-label="y">
+                      <select class="input w-auto px-2" x-model="it.size" aria-label="{% translate 'Өлшемі' %}">
+                        <option value="s">{% translate "кіші" %}</option>
+                        <option value="m">{% translate "орташа" %}</option>
+                        <option value="l">{% translate "үлкен" %}</option>
+                      </select>
+                      <button type="button" class="btn btn-ghost min-h-9 px-2 text-rose-600" @click="removeSceneItem(ex.scene, j)" :disabled="ex.scene.items.length === 1" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+                    </div>
+                  </template>
+                  <button type="button" class="btn btn-ghost min-h-9 text-sm" x-show="ex.scene.items.length < 6" @click="ex.scene.items.push({ emoji: '', label: '', x: 50, y: 50, size: 'm' })">{% icon "plus" "size-4" %}{% translate "Зат қосу" %}</button>
+                </div>
+
+                <div class="space-y-1.5">
+                  <p class="text-xs font-semibold text-slate-500">{% translate "Сызықтар (қашықтық, байланыс)" %}</p>
+                  <template x-for="(line, j) in ex.scene.lines" :key="j">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <select class="input w-auto px-2" x-model.number="line.start" aria-label="{% translate 'Басы' %}">
+                        <template x-for="(it, k) in ex.scene.items" :key="k"><option :value="k" :selected="line.start == k" x-text="(k + 1) + ' ' + (it.emoji || '•')"></option></template>
+                      </select>
+                      <span class="text-slate-400">→</span>
+                      <select class="input w-auto px-2" x-model.number="line.end" aria-label="{% translate 'Соңы' %}">
+                        <template x-for="(it, k) in ex.scene.items" :key="k"><option :value="k" :selected="line.end == k" x-text="(k + 1) + ' ' + (it.emoji || '•')"></option></template>
+                      </select>
+                      <input class="input min-w-0 flex-1 basis-20" x-model="line.label" maxlength="20" placeholder="{% translate '9 м немесе ?' %}" aria-label="{% translate 'Жазуы' %}">
+                      <select class="input w-auto px-2" x-model="line.style" aria-label="{% translate 'Түрі' %}">
+                        <option value="solid">{% translate "тұтас" %}</option>
+                        <option value="dashed">{% translate "үзік (ізделетін)" %}</option>
+                        <option value="arrow">{% translate "бағыт" %}</option>
+                      </select>
+                      <button type="button" class="btn btn-ghost min-h-9 px-2 text-rose-600" @click="remove(ex.scene.lines, j)" aria-label="{% translate 'Өшіру' %}">{% icon "trash" "size-4" %}</button>
+                    </div>
+                  </template>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="btn btn-ghost min-h-9 text-sm" x-show="ex.scene.lines.length < 5 && ex.scene.items.length > 1" @click="addSceneLine(ex.scene)">{% icon "plus" "size-4" %}{% translate "Сызық қосу" %}</button>
+                    <select class="input ml-auto min-h-9 w-auto py-1 text-sm" x-model.number="ex.scene.right_angle" aria-label="{% translate 'Тік бұрыш' %}">
+                      <option value="-1" :selected="ex.scene.right_angle == -1">{% translate "Тік бұрыш жоқ" %}</option>
+                      <template x-for="(it, k) in ex.scene.items" :key="k"><option :value="k" :selected="ex.scene.right_angle == k" x-text="'{% translate "Тік бұрыш:" %} ' + (k + 1) + ' ' + (it.emoji || '•')"></option></template>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="aspect-[32/19] overflow-hidden rounded-lg bg-slate-50 ring-1 ring-slate-200" x-html="svg"></div>
+                <button type="button" class="btn btn-ghost min-h-9 w-full text-sm text-rose-600" @click="ex.scene = null">{% icon "trash" "size-4" %}{% translate "Суретті алып тастау" %}</button>
+              </div>
+            </div>
+          </template>
+        </div>
       </div>
     </template>
-    <button type="button" class="btn btn-secondary text-sm" x-show="data.life_examples.length < 3" @click="add(data.life_examples, { title: '', text: '' })">{% icon "plus" "size-4" %}{% translate "Мысал қосу" %}</button>
+    <button type="button" class="btn btn-secondary text-sm" x-show="data.life_examples.length < 3" @click="add(data.life_examples, newExample())">{% icon "plus" "size-4" %}{% translate "Мысал қосу" %}</button>
   </fieldset>
 
   <fieldset class="space-y-4 rounded-xl bg-violet-50/50 p-4 ring-1 ring-violet-100">
@@ -28,11 +109,36 @@
           <option value="number_line">{% translate "Сан түзуі" %}</option>
           <option value="bar_chart">{% translate "Бағаналы диаграмма" %}</option>
           <option value="solid_3d">{% translate "3D модель (кеңістік фигурасы)" %}</option>
+          <option value="sequence">{% translate "Прогрессия (анимация)" %}</option>
+          <option value="fraction">{% translate "Бөлшек / пайыз (анимация)" %}</option>
           <option value="none">{% translate "Визуал жоқ" %}</option>
         </select>
       </div>
       <div><label class="label" for="visual-caption">{% translate "Жазуы" %}</label><input id="visual-caption" class="input" x-model="data.visual.caption"></div>
     </div>
+
+    {# Прогрессия #}
+    <template x-if="data.visual.type === 'sequence'">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div class="col-span-2 sm:col-span-1"><label class="label">{% translate "Түрі" %}</label>
+          <select class="input" x-model="data.visual.data.kind"><option value="arithmetic">{% translate "Арифметикалық (+d)" %}</option><option value="geometric">{% translate "Геометриялық (×q)" %}</option></select></div>
+        <div><label class="label">{% translate "1-мүше" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.first"></div>
+        <div><label class="label">{% translate "d немесе q" %}</label><input type="number" step="any" class="input" x-model.number="data.visual.data.step"></div>
+        <div><label class="label">{% translate "Мүше саны" %}</label><input type="number" min="3" max="10" step="1" class="input" x-model.number="data.visual.data.count"></div>
+        <div><label class="label">{% translate "Бірлігі" %}</label><input class="input" x-model="data.visual.data.unit" placeholder="₸"></div>
+      </div>
+    </template>
+
+    {# Бөлшек / пайыз #}
+    <template x-if="data.visual.type === 'fraction'">
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div><label class="label">{% translate "Бөлігі (алымы)" %}</label><input type="number" min="0" max="100" step="1" class="input" x-model.number="data.visual.data.part"></div>
+        <div><label class="label">{% translate "Бүтіні (бөлімі)" %}</label><input type="number" min="2" max="100" step="1" class="input" x-model.number="data.visual.data.whole"></div>
+        <div><label class="label">{% translate "Көрінісі" %}</label>
+          <select class="input" x-model="data.visual.data.style"><option value="pie">{% translate "Дөңгелек (пицца)" %}</option><option value="grid">{% translate "10×10 тор (пайыз)" %}</option><option value="bar">{% translate "Жолақ" %}</option></select></div>
+        <div><label class="label">{% translate "Жазуы" %}</label><input class="input" x-model="data.visual.data.label" placeholder="{% translate '25% жеңілдік' %}"></div>
+      </div>
+    </template>
 
     {# Функция графигі #}
     <template x-if="data.visual.type === 'function_graph'">

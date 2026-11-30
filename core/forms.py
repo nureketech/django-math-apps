@@ -345,7 +345,22 @@ def clean_understand(data):
         errors.append("Соңғы жауапты жазыңыз.")
     check = _clean_check(data.get("check"), "Тексеру өрнегі", errors)
     mistakes = [_text(m) for m in data.get("common_mistakes") or [] if _text(m)]
-    clean = {"steps": steps, "final_answer": final_answer, "check": check, "common_mistakes": mistakes[:5]}
+    from .ai import strip_math_delimiters
+
+    theory = data.get("theory") if isinstance(data.get("theory"), dict) else {}
+    formulas = []
+    for f in theory.get("formulas") or []:
+        latex = strip_math_delimiters(f.get("latex")) if isinstance(f, dict) else ""
+        if latex:  # мұғалім $...$ жазса да, шаблон формуланы өзі орайды
+            formulas.append({"latex": latex[:300], "meaning": _text(f.get("meaning"))[:300]})
+    clean = {
+        "theory": {"definition": _text(theory.get("definition"))[:1500], "formulas": formulas[:6]},
+        "problem": _text(data.get("problem"))[:2000],
+        "steps": steps,
+        "final_answer": final_answer,
+        "check": check,
+        "common_mistakes": mistakes[:5],
+    }
     return clean, errors
 
 
@@ -353,7 +368,8 @@ def clean_see(data):
     from pydantic import TypeAdapter
     from pydantic import ValidationError as PydanticValidationError
 
-    from .ai import Visual, solid_problems
+    from .ai import PICTURES, Visual, solid_problems
+    from .scenes import clean_scene
 
     errors = []
     examples = []
@@ -362,7 +378,10 @@ def clean_see(data):
             continue
         title, text = _text(example.get("title")), _text(example.get("text"))
         if title or text:
-            examples.append({"title": title, "text": text})
+            clean = {"title": title, "text": text, "scene": clean_scene(example.get("scene")), "fact": _text(example.get("fact"))[:200]}
+            if example.get("picture") in PICTURES:  # ескі карточканың белгішесі (суреті жоқ болса көрсетіледі)
+                clean["picture"] = example["picture"]
+            examples.append(clean)
     if not examples:
         errors.append("Кемінде бір өмірлік мысал керек.")
     visual = data.get("visual") or {"type": "none", "caption": ""}

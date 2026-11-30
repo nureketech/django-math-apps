@@ -4,10 +4,15 @@
       {{ visual|json_script }}
       <div x-ref="board" class="jxgbox h-72 w-full sm:h-96" role="img" aria-label="{{ visual.caption }}"></div>
       <div class="visual-controls mt-4 rounded-xl bg-violet-50/70 p-3 sm:p-4">
-        <label class="flex items-center gap-3">
-          <span class="text-sm font-semibold whitespace-nowrap text-slate-600">x <span x-text="xUnit ? '(' + xUnit + ')' : ''"></span></span>
-          <input type="range" class="h-2 w-full cursor-pointer accent-violet-600" :min="min" :max="max" :step="step" x-model.number="x" aria-label="{% translate 'x мәнін өзгерту' %}">
-        </label>
+        <div class="flex items-center gap-3">
+          <button type="button" class="btn btn-secondary min-h-10 shrink-0 px-3 text-sm" @click="play()" :aria-pressed="playing.toString()" aria-label="{% translate 'Нүктені график бойымен жүргізу' %}">
+            <span x-show="!playing">{% icon "play" "size-4" %}</span><span x-show="playing" x-cloak>{% icon "x-mark" "size-4" %}</span>
+          </button>
+          <label class="flex flex-1 items-center gap-3">
+            <span class="text-sm font-semibold whitespace-nowrap text-slate-600">x <span x-text="xUnit ? '(' + xUnit + ')' : ''"></span></span>
+            <input type="range" class="h-2 w-full cursor-pointer accent-violet-600" :min="min" :max="max" :step="step" x-model.number="x" @input="stop()" aria-label="{% translate 'x мәнін өзгерту' %}">
+          </label>
+        </div>
         <p class="mt-3 text-center text-lg text-slate-800 sm:text-xl" aria-live="polite">
           x = <b class="tabular-nums" x-text="fmt(x)"></b> <span x-text="xUnit"></span>
           <span class="mx-2 text-violet-500">→</span>
@@ -51,6 +56,41 @@
         </button>
       </div>
       <p class="visual-controls mt-2 flex items-start gap-2 text-sm text-slate-500">{% icon "cursor-arrow-rays" "size-5 shrink-0" %}{% translate "Фигураны тінтуірмен немесе саусақпен сүйреп айналдырыңыз, дөңгелекпен немесе екі саусақпен үлкейтіңіз. Көрінбейтін қырлар — пунктир." %}</p>
+    </div>
+  {% elif visual.type == "sequence" %}
+    <div x-data="sequenceViz">
+      {{ visual|json_script }}
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <span class="badge bg-violet-50 py-1 text-violet-700" x-text="label()"></span>
+        <span class="text-lg text-slate-800 tabular-nums" x-text="formula()"></span>
+      </div>
+      <div x-ref="stage" class="seq-stage relative h-72 w-full sm:h-80"><svg x-ref="svg" class="block h-full w-full overflow-visible" role="img" aria-label="{{ visual.caption }}"></svg></div>
+      <p class="mt-3 text-center text-lg text-slate-800 tabular-nums" aria-live="polite">
+        <span x-text="symbol + sub(n)"></span> = <b x-text="fmt(term(n))"></b> <span x-text="unit"></span>
+        <span class="mx-2 text-violet-400">·</span>
+        <span x-text="'S' + sub(n)"></span> = <b x-text="fmt(sum(n))"></b> <span x-text="unit"></span>
+      </p>
+      <div class="visual-controls mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-violet-50/70 p-3">
+        <button type="button" class="btn btn-secondary min-h-10 px-3 text-sm" @click="play()">{% icon "play" "size-4" %}{% translate "Қайта көрсету" %}</button>
+        <label class="flex flex-1 items-center gap-3 text-sm font-semibold text-slate-600">n
+          <input type="range" class="h-2 w-full cursor-pointer accent-violet-600" min="1" :max="count" step="1" x-model.number="n" aria-label="{% translate 'Мүшенің нөмірі' %}">
+        </label>
+      </div>
+    </div>
+  {% elif visual.type == "fraction" %}
+    <div x-data="fractionViz">
+      {{ visual|json_script }}
+      <div class="flex flex-col items-center gap-6 sm:flex-row sm:justify-center">
+        <div x-ref="stage" class="frac-stage w-full max-w-sm"><svg x-ref="svg" class="block w-full" role="img" aria-label="{{ visual.caption }}"></svg></div>
+        <div class="text-center sm:text-left">
+          <p class="text-5xl font-extrabold text-violet-700 tabular-nums" x-text="percentText()"></p>
+          <p class="mt-1 text-2xl font-bold text-slate-700 tabular-nums" x-text="part + ' / ' + whole"></p>
+          <p class="mt-2 max-w-xs text-slate-600" x-text="label"></p>
+        </div>
+      </div>
+      <div class="visual-controls mt-3 flex justify-center">
+        <button type="button" class="btn btn-secondary min-h-10 px-3 text-sm" @click="play()">{% icon "play" "size-4" %}{% translate "Қайта көрсету" %}</button>
+      </div>
     </div>
   {% elif visual.type == "bar_chart" %}
     <div x-data="barChart">

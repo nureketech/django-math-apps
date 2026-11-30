@@ -130,7 +130,14 @@ class CardPageTests(TestCase):
 
     def test_regenerate_block_with_ai(self):
         new_see = copy.deepcopy(TAXI_CARD["see"])
-        new_see["life_examples"] = [{"title": "Автобус", "text": "Жол ақысы тұрақты."}]
+        new_see["life_examples"] = [
+            {
+                "title": "Автобус",
+                "text": "Жол ақысы тұрақты.",
+                "scene": {"backdrop": "street", "items": [{"emoji": "🚌", "label": "", "x": 50, "y": 20, "size": "l"}], "lines": [], "right_angle": -1},
+                "fact": "",
+            }
+        ]
         client = FakeClient(fake_response({"see": new_see}))
         with mock.patch.object(ai, "_client", return_value=client):
             response = self.client.post(
