@@ -1,0 +1,14 @@
+{% load i18n ui %}<header class="flex flex-wrap items-center gap-3 border-b border-slate-200/70 bg-white/85 px-4 py-2.5 backdrop-blur sm:px-5">
+  <a href="{% url 'card_games' card.pk %}" class="rounded-xl" title="{% translate 'Ойындар тізіміне оралу' %}">{% include "core/partials/logo_mark.html" with cls="size-10" %}</a>
+  <div class="min-w-0">
+    <p class="truncate text-lg font-bold text-slate-900" data-math>{{ card.title }}</p>
+    <p class="text-sm font-semibold text-slate-500">{{ kind.emoji }} {{ kind.title }}</p>
+  </div>
+  <div class="ml-auto flex flex-wrap items-center gap-2">
+    <button type="button" class="btn btn-ghost min-h-10 px-3" @click="toggleSound()" :aria-pressed="sound.toString()" :title="sound ? '{% translate "Дыбысты өшіру" %}' : '{% translate "Дыбысты қосу" %}'">
+      <span class="text-lg" x-text="sound ? '🔊' : '🔇'"></span>
+    </button>
+    <button type="button" class="btn btn-ghost min-h-10 text-sm" @click="if (confirm('{% translate "Ойынды басынан бастайсыз ба? Ұпайлар нөлденеді." %}')) restart()">{% icon "arrow-path" "size-4" %}{% translate "Қайта бастау" %}</button>
+    <button type="button" class="btn btn-ghost min-h-10 text-sm" @click="fullscreen()">{% icon "arrows-pointing-out" "size-4" %}{% translate "Толық экран" %}</button>
+  </div>
+</header>

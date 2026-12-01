@@ -1,0 +1,80 @@
+{% extends "core/student_base.html" %}
+{% load static i18n ui %}
+{% block title %}{% translate "Арқан тартыс" %} · {{ card.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'vendor/confetti/confetti.browser.js' %}"></script>
+<script defer src="{% static 'core/games.js' %}"></script>
+{% endblock %}
+{% block student_header_extra %}<span class="ml-auto max-w-[45%] truncate text-sm text-slate-500">{{ attempt.student_name }}</span>{% endblock %}
+{% block content %}
+<div x-data="gamePlayer" class="mx-auto max-w-xl px-4 py-5">
+  {{ game|json_script:"player-config" }}
+
+  {# Менің тобым және арқанның орны (әрқашан көрінеді) #}
+  <div class="flex items-center gap-3 rounded-2xl p-3 ring-2" :class="team().style.soft + ' ' + team().style.ring">
+    <span class="grid size-12 shrink-0 place-items-center rounded-xl text-3xl" :class="team().style.solid" x-text="team().emoji"></span>
+    <div class="min-w-0">
+      <p class="text-xs font-semibold text-slate-500">{% translate "Сенің тобың" %}</p>
+      <p class="truncate text-xl font-extrabold" :class="team().style.text" x-text="team().name"></p>
+    </div>
+    <span class="ml-auto text-right text-sm text-slate-600"><b class="text-lg text-emerald-700 tabular-nums" x-text="'✓ ' + s.correct"></b><br><span x-text="s.answered + ' / ' + s.total"></span></span>
+  </div>
+  <div class="mt-3" aria-hidden="true">
+    <div class="relative h-4 overflow-hidden rounded-full bg-gradient-to-r" :class="s.teams.length === 2 ? 'from-sky-200 via-white to-rose-200' : ''">
+      <span class="absolute inset-y-0 left-1/2 w-px bg-slate-400"></span>
+      <span class="absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-rose-600 shadow transition-all duration-500" :style="'left:' + marker() + '%'"></span>
+    </div>
+    <div class="mt-1 flex justify-between text-xs font-semibold text-slate-500"><span x-text="s.teams[0].emoji + ' ' + s.teams[0].name"></span><span x-text="s.teams[1].name + ' ' + s.teams[1].emoji"></span></div>
+  </div>
+
+  {# Күту #}
+  <section x-show="s.state === 'lobby'" class="py-10 text-center">
+    <p class="text-6xl" aria-hidden="true">🪢</p>
+    <h1 class="mt-4 text-3xl font-extrabold text-slate-900">{% translate "Сәлем," %} <span x-text="s.name"></span>!</h1>
+    <p class="mt-3 text-lg text-slate-600">{% translate "Сен ойынға қосылдың. Мұғалім бастағанда сұрақтар осы жерде шығады." %}</p>
+    <p class="mt-4 text-slate-500" x-text="'{% translate "Топтарда:" %} ' + s.teams[0].name + ' — ' + s.sizes[0] + ', ' + s.teams[1].name + ' — ' + s.sizes[1]"></p>
+  </section>
+
+  {# Сұрақ #}
+  <section x-show="s.state === 'question' && cur()" x-cloak class="mt-5">
+    <div class="flex items-center justify-between gap-2 text-sm font-semibold text-slate-500">
+      <span x-text="'{% translate "Сұрақ" %} ' + (cur() ? cur().number : '') + ' / ' + s.total"></span>
+      <span class="truncate" x-text="cur() ? cur().category : ''"></span>
+    </div>
+    <h2 class="mt-3 text-2xl leading-snug font-bold text-slate-900" x-text="cur() ? cur().text : ''"></h2>
+    <div class="mt-5 grid gap-3">
+      <template x-for="(opt, k) in (cur() ? cur().options : [])" :key="(cur() ? cur().index : 0) + '-' + k">
+        <button type="button" class="game-option min-h-16" :class="optionClass(k)" @click="choose(k)" :disabled="!!feedback || sending || s.locked > 0">
+          <span class="game-letter" x-text="letter(k)"></span><span class="min-w-0" x-text="opt"></span>
+        </button>
+      </template>
+    </div>
+    <div x-show="feedback" class="mt-5 rounded-2xl p-4 text-lg font-semibold" :class="feedback && feedback.correct ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'">
+      <p x-text="feedback && feedback.correct ? '✓ {% translate "Дұрыс! Арқанды тарттың!" %} 💪' : '✗ {% translate "Қате. Дұрысы:" %} ' + (feedback ? letter(feedback.correct_index) : '')"></p>
+      <p class="mt-1 text-base font-normal" x-show="feedback && !feedback.correct" x-text="feedback ? feedback.explanation : ''"></p>
+      <p class="mt-2 text-base" x-show="countdown > 0" x-text="'⏳ {% translate "Келесі сұрақ" %} ' + countdown + ' {% translate "секундтан кейін" %}'"></p>
+    </div>
+    <p x-show="!feedback && s.locked > 0" class="mt-5 rounded-2xl bg-slate-100 p-4 text-center font-semibold text-slate-600" x-text="'⏳ {% translate "Сәл күте тұр:" %} ' + Math.ceil(s.locked) + ' {% translate "сек" %}'"></p>
+  </section>
+
+  {# Барлық сұрақ шешілді #}
+  <section x-show="s.state === 'question' && !cur()" x-cloak class="py-10 text-center">
+    <p class="text-6xl" aria-hidden="true">🎉</p>
+    <h2 class="mt-4 text-2xl font-extrabold text-slate-900">{% translate "Барлық сұрақты шештің!" %}</h2>
+    <p class="mt-2 text-lg text-slate-600" x-text="'{% translate "Дұрыс жауап:" %} ' + s.correct + ' / ' + s.total"></p>
+    <p class="mt-4 text-slate-500">{% translate "Тақтаға қара — тобың әлі тартып жатыр!" %}</p>
+  </section>
+
+  {# Нәтиже #}
+  <section x-show="s.state === 'finished'" x-cloak class="py-10 text-center">
+    <p class="game-trophy text-7xl" aria-hidden="true" x-text="s.winner === null ? '🤝' : (s.winner === s.team ? '🏆' : '💪')"></p>
+    <h2 class="mt-4 text-3xl font-extrabold text-slate-900"
+        x-text="s.winner === null ? '{% translate "Тең түсті!" %}' : (s.winner === s.team ? '{% translate "Сендердің топ жеңді!" %}' : '«' + s.teams[s.winner].name + '» {% translate "жеңді. Келесі жолы!" %}')"></h2>
+    <p class="mt-3 text-lg text-slate-600" x-text="'{% translate "Сенің дұрыс жауабың:" %} ' + s.correct + ' / ' + s.total"></p>
+    <p class="mt-6 text-slate-500" data-math>{{ card.title }}</p>
+  </section>
+</div>
+{% endblock %}

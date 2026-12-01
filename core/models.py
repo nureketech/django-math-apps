@@ -133,6 +133,7 @@ class Assignment(models.Model):
         PRE = "pre", "Алдын ала тест"
         POST = "post", "Кейінгі тест"
         LIVE = "live", "Тірі викторина"
+        GAME = "game", "Арқан тартыс (телефонмен)"
 
     class LiveState(models.TextChoices):
         LOBBY = "lobby", "Күту"
@@ -161,6 +162,9 @@ class Assignment(models.Model):
     live_state = models.CharField("викторина күйі", max_length=10, choices=LiveState.choices, default=LiveState.LOBBY)
     live_index = models.PositiveSmallIntegerField("ағымдағы сұрақ", default=0)
     live_started_at = models.DateTimeField("сұрақ ашылған уақыт", null=True, blank=True)
+    # Телефонмен ойнайтын топтық ойын (team_game.py): түрі, топтар, сұрақтар көшірмесі, жеңімпаз.
+    # Күйі live_state-те: lobby → question (ойын жүріп жатыр) → finished.
+    game = models.JSONField("ойын", default=dict, blank=True)
     created_at = models.DateTimeField("жасалған уақыты", auto_now_add=True)
 
     class Meta:
@@ -184,10 +188,18 @@ class Assignment(models.Model):
         return self.mode == self.Mode.LIVE
 
     @property
+    def is_game(self):
+        return self.mode == self.Mode.GAME
+
+    @property
     def questions(self):
         """Осы тапсырманың сұрақтары: кейінгі тест параллель тестті қолданады."""
         if self.mode == self.Mode.POST and self.study_id and self.study.parallel_test:
             return self.study.parallel_test
+        if self.mode == self.Mode.GAME:
+            from .team_game import game_questions
+
+            return game_questions(self)
         return self.card.questions
 
 
@@ -203,6 +215,9 @@ class Attempt(models.Model):
     # Тірі викторина: жылдам әрі дұрыс жауапқа көбірек ұпай
     points = models.PositiveIntegerField("ұпай", default=0)
     answer_points = models.JSONField("сұрақтар бойынша ұпай", default=list, blank=True)
+    # Топтық ойын: оқушының тобы және қате жауаптан кейінгі қысқа үзіліс
+    team = models.PositiveSmallIntegerField("тобы", null=True, blank=True)
+    locked_until = models.DateTimeField("келесі жауапқа дейін", null=True, blank=True)
     duration_sec = models.PositiveIntegerField("ұзақтығы (сек)", null=True, blank=True)
     created_at = models.DateTimeField("басталған уақыты", auto_now_add=True)
     finished_at = models.DateTimeField("аяқталған уақыты", null=True, blank=True)
@@ -264,6 +279,7 @@ class GenerationLog(models.Model):
         CARD = "card", "Карточка"
         BLOCK = "block", "Блок"
         PARALLEL = "parallel", "Параллель тест"
+        GAME = "game", "Ойын сұрақтары"
 
     teacher = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="generation_logs", verbose_name="мұғалім"

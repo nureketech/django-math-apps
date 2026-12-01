@@ -485,6 +485,202 @@ html.projector .solid-label-size {
 .sheet-key th {
   background: #f1f5f9;
 }
+/* ---------------------------------------------------------- Сыныптағы ойындар (core/static/core/games.js) */
+.game-question {
+  font-size: clamp(1.35rem, 2.3vw, 2.2rem);
+  font-weight: 700;
+  line-height: 1.3;
+  color: #0f172a;
+}
+.game-option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.6rem 1rem;
+  border-radius: 1rem;
+  text-align: left;
+  font-size: clamp(1.1rem, 1.7vw, 1.55rem);
+  font-weight: 700;
+  color: #0f172a;
+  box-shadow: 0 4px 0 rgb(15 23 42 / 0.16), inset 0 0 0 2px rgb(15 23 42 / 0.12);
+  transition: transform 0.12s ease, background-color 0.2s ease, opacity 0.2s ease;
+  cursor: pointer;
+}
+.game-option:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgb(15 23 42 / 0.16), inset 0 0 0 2px rgb(15 23 42 / 0.12);
+}
+.game-option:disabled {
+  cursor: default;
+}
+.game-option:focus-visible {
+  outline: 4px solid #a5b4fc;
+  outline-offset: 2px;
+}
+.game-letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 0.75rem;
+  background: #1e1b4b;
+  color: #fde047;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.game-shake {
+  animation: game-shake 0.42s ease-in-out;
+}
+.game-pop {
+  animation: game-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.game-trophy {
+  display: inline-block;
+  animation: game-bob 1.8s ease-in-out infinite;
+}
+@keyframes game-shake {
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+@keyframes game-pop {
+  from { opacity: 0; transform: scale(0.8) translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes game-bob {
+  50% { transform: translateY(-8px) rotate(-4deg); }
+}
+
+/* Арқан тартыс */
+.tug-arena {
+  background: linear-gradient(#bfe3fb 0%, #eef8ff 56%, #8fd694 56%, #5cb85f 100%);
+}
+.tug-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22%;
+}
+.tug-zone-left {
+  left: 0;
+  background: rgb(14 165 233 / 0.16);
+  border-right: 4px dashed #0ea5e9;
+}
+.tug-zone-right {
+  right: 0;
+  background: rgb(244 63 94 / 0.16);
+  border-left: 4px dashed #f43f5e;
+}
+.tug-center {
+  position: absolute;
+  top: 6%;
+  bottom: 6%;
+  left: 50%;
+  border-left: 2px dashed rgb(71 85 105 / 0.5);
+}
+.tug-group {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tug-rope {
+  position: absolute;
+  top: 60%;
+  left: -40%;
+  right: -40%; /* арқан ұзын: топтар орнында тұрады, арқан мен ту солардың қолынан сырғиды */
+  height: 12px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: repeating-linear-gradient(-45deg, #a16207 0 6px, #ca8a04 6px 12px);
+  box-shadow: 0 3px 0 rgb(0 0 0 / 0.18);
+}
+.tug-flag {
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  font-size: clamp(2rem, 3.5vw, 3rem);
+  transform: translate(-18%, -96%);
+  filter: drop-shadow(0 2px 1px rgb(0 0 0 / 0.25));
+}
+.tug-team {
+  position: absolute;
+  z-index: 1;
+  top: 60%;
+  display: flex;
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  line-height: 1;
+  filter: drop-shadow(0 3px 2px rgb(0 0 0 / 0.25));
+}
+.tug-team-left {
+  left: 1%;
+  transform: translateY(-70%) scaleX(-1) rotate(8deg); /* жануар эмодзилері солға қарайды — сол топты арқанға бұрамыз */
+}
+.tug-team-right {
+  right: 1%;
+  transform: translateY(-70%) rotate(8deg);
+}
+.tug-team.tug-heave {
+  animation: tug-heave 0.65s ease;
+}
+@keyframes tug-heave {
+  35% { margin-top: -12px; }
+}
+
+/* Спиннер */
+.spin-pointer {
+  position: absolute;
+  top: -2%;
+  left: 50%;
+  z-index: 2;
+  width: 9%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 4px 3px rgb(0 0 0 / 0.4));
+  pointer-events: none;
+}
+.spin-button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 25%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 4px solid #1e1b4b;
+  background: linear-gradient(#fde047, #f59e0b);
+  box-shadow: 0 6px 0 #1e1b4b, 0 10px 20px rgb(0 0 0 / 0.35);
+  color: #1e1b4b;
+  font-size: clamp(0.75rem, 1.5vw, 1.1rem);
+  font-weight: 900;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.spin-button:hover:not(:disabled) {
+  transform: translate(-50%, -50%) scale(1.05);
+}
+.spin-button:disabled {
+  cursor: wait;
+  filter: saturate(0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-shake,
+  .game-pop,
+  .game-trophy,
+  .tug-team.tug-heave {
+    animation: none;
+  }
+  .tug-group {
+    transition: none;
+  }
+}
+
 @media print {
   .print-page {
     background: #fff;

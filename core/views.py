@@ -23,7 +23,7 @@ from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_http_methods, require_POST
 from qrcode.image.svg import SvgPathImage
 
-from . import ai, checker, forms, images, live
+from . import ai, checker, forms, games, images, live, team_game
 from .forms import CardCreateForm, RegisterForm
 from .models import Assignment, Attempt, Card, Report, SurveyResponse, TeacherProfile
 from .scenes import render_scene
@@ -333,6 +333,143 @@ def card_block_edit(request, pk, block):
     if block not in BLOCKS:
         raise Http404
     return block_response(request, card, block, edit=True)
+
+
+@login_required
+def card_games(request, pk, edit_data=None, errors=None):
+    """Ойындар: мұғалім ойын түрін таңдайды; сұрақтарды ЖИ карточка тақырыбына жасайды."""
+    card = own_card(request, pk)
+    bank = card.content.get("game")
+    return render(
+        request,
+        "core/card_games.html",
+        {
+            "card": card,
+            "bank": bank,
+            "count": games.question_count(bank),
+            "kinds": [
+                {
+                    "key": key,
+                    **kind,
+                    "choices": list(range(kind["teams"][0], kind["teams"][1] + 1)),
+                    "names": [t["name"] for t in games.teams_for(key, kind["teams"][1], [])],
+                }
+                for key, kind in games.KINDS.items()
+            ],
+            "edit_data": edit_data if edit_data is not None else bank,
+            "errors": errors or [],
+        },
+        status=400 if errors else 200,
+    )
+
+
+@login_required
+@require_POST
+def card_games_generate(request, pk):
+    card = own_card(request, pk)
+    try:
+        bank = ai.generate_game_bank(teacher=request.user, card=card)
+    except ai.GenerationError as exc:
+        messages.error(request, exc.user_message)
+        return redirect("card_games", pk=card.pk)
+    card.content = {**card.content, "game": bank}
+    card.save(update_fields=["content", "updated_at"])
+    messages.success(request, f"Ойын сұрақтары дайын: {games.question_count(bank)} сұрақ. Ойын түрін таңдаңыз.")
+    return redirect("card_games", pk=card.pk)
+
+
+@login_required
+@require_POST
+def card_games_save(request, pk):
+    """Мұғалім түзеткен сұрақтар банкін сақтау."""
+    card = own_card(request, pk)
+    try:
+        raw = json.loads(request.POST.get("payload") or "{}")
+    except ValueError:
+        raw = {}
+    bank, errors = games.clean_bank(raw if isinstance(raw, dict) else {})
+    if errors or not bank:
+        return card_games(request, pk, edit_data=raw, errors=errors[:8] or ["Сұрақтар бос."])
+    card.content = {**card.content, "game": bank}
+    card.save(update_fields=["content", "updated_at"])
+    messages.success(request, "Ойын сұрақтары сақталды.")
+    return redirect("card_games", pk=card.pk)
+
+
+@login_required
+@require_POST
+def card_game_live(request, pk):
+    """Телефонмен ойнайтын арқан тартыс: жаңа ойын ашып, проектор бетіне өтеді."""
+    card = own_card(request, pk)
+    if not card.content.get("game"):
+        messages.info(request, "Алдымен ойын сұрақтарын жасаңыз.")
+        return redirect("card_games", pk=card.pk)
+    assignment = team_game.create(
+        card,
+        request.user,
+        " ".join(request.POST.get("class_label", "").split())[:50],
+        request.POST.getlist("name"),
+        request.POST.get("length", team_game.DEFAULT_WIN),
+    )
+    return redirect("game_host", pk=assignment.pk)
+
+
+@login_required
+def game_host(request, pk):
+    """Проектор: QR және топтар → арқан тартыс → жеңімпаз."""
+    assignment = own_assignment(request, pk)
+    if not assignment.is_game:
+        return redirect("assignment_detail", pk=assignment.pk)
+    url = student_url(request, assignment)
+    return render(
+        request,
+        "core/game_host.html",
+        {
+            "assignment": assignment,
+            "card": assignment.card,
+            "url": url,
+            "short_url": url.split("://", 1)[-1].rstrip("/"),
+            "qr": qr_svg(url),
+            "state": team_game.host_state(assignment),
+            "kind": games.KINDS["tug"],
+        },
+    )
+
+
+@login_required
+def game_host_state(request, pk):
+    assignment = own_assignment(request, pk)
+    if not assignment.is_game:
+        raise Http404
+    return JsonResponse(team_game.host_state(assignment))
+
+
+@login_required
+@require_POST
+def game_control(request, pk):
+    assignment = own_assignment(request, pk)
+    if not assignment.is_game:
+        return JsonResponse({"error": "Бұл тапсырма ойын емес."}, status=400)
+    try:
+        action = str(json.loads(request.body or b"{}")["action"])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Сұраныс дұрыс емес."}, status=400)
+    assignment = team_game.control(assignment, action)
+    return JsonResponse(team_game.host_state(assignment))
+
+
+@login_required
+def card_game_play(request, pk, kind):
+    card = own_card(request, pk)
+    if kind not in games.KINDS:
+        raise Http404
+    bank = card.content.get("game")
+    if not bank:
+        messages.info(request, "Алдымен ойын сұрақтарын жасаңыз.")
+        return redirect("card_games", pk=card.pk)
+    teams = games.teams_for(kind, request.GET.get("teams"), request.GET.getlist("name"))
+    config = {"kind": kind, "teams": teams, "bank": bank, "title": card.title}
+    return render(request, "core/game_play.html", {"card": card, "kind": games.KINDS[kind], "config": config})
 
 
 @login_required
@@ -697,6 +834,8 @@ def card_share(request, pk):
 @login_required
 def assignment_detail(request, pk):
     assignment = own_assignment(request, pk)
+    if assignment.is_game:  # ойынның QR-ы мен басқаруы проектор бетінде
+        return redirect("game_host", pk=assignment.pk)
     url = student_url(request, assignment)
     opened_locally = request.get_host().rsplit(":", 1)[0] in LOCAL_HOSTS
     url_host = url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
@@ -947,7 +1086,7 @@ def answer_payload(question, choice, mode):
 
 def unavailable(request, assignment):
     """Тапсырманы ашуға бола ма? Болмаса — оқушыға түсінікті хабарлама."""
-    if not assignment.card.is_approved:
+    if not assignment.card.is_approved and not assignment.is_game:
         return render(
             request,
             "core/student_message.html",
@@ -979,19 +1118,19 @@ def student_page(request, code):
     attempt = session_attempt(request, assignment)
 
     # Аяқталған тапсыруды (тапсырма жабылса да) көруге болады
-    if attempt and attempt.is_finished:
+    if attempt and attempt.is_finished and not assignment.is_game:
         return student_result(request, assignment, attempt)
+    if assignment.is_game and attempt is not None:
+        return student_game(request, assignment, attempt)
 
     blocked = unavailable(request, assignment)
     if blocked:
         return blocked
 
-    if assignment.is_live and attempt is None and assignment.live_state == Assignment.LiveState.FINISHED:
-        return render(
-            request,
-            "core/student_message.html",
-            {"title": "Викторина аяқталды", "message": "Бұл викторина аяқталып қойды. Келесі жолы ерте қосылыңыз!"},
-        )
+    if (assignment.is_live or assignment.is_game) and attempt is None and assignment.live_state == Assignment.LiveState.FINISHED:
+        title = "Ойын аяқталды" if assignment.is_game else "Викторина аяқталды"
+        message = "Бұл ойын аяқталып қойды." if assignment.is_game else "Бұл викторина аяқталып қойды. Келесі жолы ерте қосылыңыз!"
+        return render(request, "core/student_message.html", {"title": title, "message": message})
 
     if attempt is None:
         form = forms.StudentNameForm(request.POST or None)
@@ -999,12 +1138,16 @@ def student_page(request, code):
             if rate_limited(request, "join", 10):
                 return too_many(request)
             if form.is_valid():
-                attempt = Attempt.objects.create(
-                    assignment=assignment,
-                    student_name=form.cleaned_data["student_name"],
-                    answers=[None] * len(assignment.questions),
-                    max_score=len(assignment.questions),
-                )
+                with transaction.atomic():  # топқа бөлу кезінде екі оқушы бір уақытта кірсе де топтар тең болады
+                    if assignment.is_game:
+                        Assignment.objects.select_for_update().filter(pk=assignment.pk).first()
+                    attempt = Attempt.objects.create(
+                        assignment=assignment,
+                        student_name=form.cleaned_data["student_name"],
+                        answers=[None] * len(assignment.questions),
+                        max_score=len(assignment.questions),
+                        team=team_game.assign_team(assignment) if assignment.is_game else None,
+                    )
                 remember_attempt(request, attempt)
                 return redirect("student_page", code=assignment.code)
         return render(request, "core/student_name.html", {"assignment": assignment, "card": card, "form": form})
@@ -1052,11 +1195,65 @@ def student_page(request, code):
     )
 
 
+def student_game(request, assignment, attempt):
+    return render(
+        request,
+        "core/student_game.html",
+        {
+            "assignment": assignment,
+            "card": assignment.card,
+            "attempt": attempt,
+            "game": {
+                "state": team_game.player_state(assignment, attempt),
+                "state_url": reverse("student_game_state", args=[assignment.code]),
+                "answer_url": reverse("student_game_answer", args=[assignment.code]),
+            },
+        },
+    )
+
+
+def student_game_state(request, code):
+    """Оқушының телефоны ойын күйін 1,5 с сайын сұрайды."""
+    assignment = student_assignment(code)
+    attempt = session_attempt(request, assignment)
+    if attempt is None or not assignment.is_game:
+        return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
+    if rate_limited(request, "live", 120):
+        return too_many(request, as_json=True)
+    return JsonResponse(team_game.player_state(assignment, attempt))
+
+
+@require_POST
+def student_game_answer(request, code):
+    assignment = student_assignment(code)
+    if rate_limited(request, "answer", 90):
+        return too_many(request, as_json=True)
+    if not assignment.is_game or not assignment.is_open:
+        return JsonResponse({"error": "Ойын жабық."}, status=403)
+    attempt = session_attempt(request, assignment)
+    if attempt is None:
+        return JsonResponse({"error": "Алдымен атыңызды жазыңыз."}, status=403)
+    try:
+        data = json.loads(request.body or b"{}")
+        index, choice = int(data["q"]), int(data["choice"])
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"error": "Жауап дұрыс жіберілмеді."}, status=400)
+    result, error = team_game.record_answer(assignment, attempt, index, choice)
+    attempt.refresh_from_db()
+    assignment.refresh_from_db()
+    state = team_game.player_state(assignment, attempt)
+    if error:
+        return JsonResponse({"error": error, "state": state}, status=409)
+    return JsonResponse({"result": result, "state": state})
+
+
 @require_POST
 def student_answer(request, code):
     assignment = student_assignment(code)
     if rate_limited(request, "answer", 60):
         return too_many(request, as_json=True)
+    if assignment.is_game:
+        return JsonResponse({"error": "Ойында жауап ойын бетінен беріледі."}, status=400)
     if not assignment.card.is_approved or not assignment.is_open:
         return JsonResponse({"error": "Тапсырма жабық."}, status=403)
     if assignment.is_live:  # викторинада дұрыс жауап сұрақ жабылғанша айтылмайды (student_live_answer)
@@ -1123,7 +1320,7 @@ def student_live_answer(request, code):
 def student_finish(request, code):
     assignment = student_assignment(code)
     attempt = session_attempt(request, assignment)
-    if attempt and not attempt.is_finished and not assignment.is_live:  # викторинаны мұғалім аяқтайды
+    if attempt and not attempt.is_finished and not assignment.is_live and not assignment.is_game:  # викторина мен ойынды мұғалім аяқтайды
         questions = assignment.questions
         answers = list(attempt.answers or [])
         attempt.score = sum(1 for i, q in enumerate(questions) if i < len(answers) and answers[i] == q.get("correct_index"))

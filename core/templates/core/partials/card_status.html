@@ -55,6 +55,7 @@
     </div>
   {% endif %}
   <button type="button" class="btn btn-secondary" @click="toggle()">{% icon "arrows-pointing-out" %}{% translate "Проектор режимі" %}</button>
+  <a href="{% url 'card_games' card.pk %}" class="btn btn-secondary">{% icon "trophy" %}{% translate "Ойындар" %}</a>
   <a href="{% url 'card_print' card.pk %}" target="_blank" rel="noopener" class="btn btn-secondary">{% icon "printer" %}{% translate "Басып шығару" %}</a>
   <form method="post" action="{% url 'card_delete' card.pk %}" class="ml-auto" @submit="if (!confirm('{% translate "Карточканы жоясыз ба? Бұл әрекетті қайтару мүмкін емес." %}')) $event.preventDefault()">{% csrf_token %}
     <button type="submit" class="btn btn-ghost text-rose-600 hover:bg-rose-50 hover:text-rose-700">{% icon "trash" %}{% translate "Жою" %}</button>

@@ -460,6 +460,27 @@ class TestOut(BaseModel):
 
 BLOCK_SCHEMAS = {"understand": UnderstandOut, "see": SeeOut, "test": TestOut}
 
+
+# Сыныптағы ойындардың сұрақтар банкі (games.py): 6 санат × 3 параллель сұрақ
+class GameQuestion(BaseModel):
+    question: str = Field(description="Қысқа сұрақ (1–2 сөйлем), проектордан алыстан оқылатындай; формулалар $...$ ішінде")
+    options: list[str] = Field(min_length=3, max_length=3, description="3 нұсқа: тек жауаптың өзі, қысқа")
+    correct_index: int = Field(ge=0, le=2, description="Дұрыс нұсқаның нөмірі (0-ден)")
+    explanation: str = Field(description="Шешу жолы 1–2 сөйлеммен")
+    check: Check | None = Field(description="Дұрыс нұсқа сандық болса — тексеру өрнегі, әйтпесе null")
+
+
+class GameCategory(BaseModel):
+    name: str = Field(description="Санат атауы 1–3 сөз, мысалы «Формула», «Есептеу», «Өмірлік есеп»")
+    icon: str = Field(description="Санатқа сай бір эмодзи")
+    questions: list[GameQuestion] = Field(
+        min_length=3, max_length=3, description="Бір дағдыға 3 параллель сұрақ: түрі мен қиындығы бірдей, сандары не жағдайы әртүрлі"
+    )
+
+
+class GameBankOut(BaseModel):
+    categories: list[GameCategory] = Field(min_length=6, max_length=6, description="6 санат, жеңілден қиынға қарай")
+
 # ---------------------------------------------------------------- Промпттар
 
 SYSTEM_PROMPT = """Сен Қазақстан мектебінің тәжірибелі математика мұғалімісің. Мұғалім берген есеп немесе тақырып бойынша «Түсін – Көр – Тексер» әдісімен оқу карточкасын жаса.
@@ -493,6 +514,23 @@ IMAGE_NOTE = """
 NO_TEXT = "(мәтін жоқ — есеп суретте берілген)"
 
 BLOCK_IMAGE_NOTE = "Есептің суреті қоса берілді: шарт пен сызбаны содан қара.\n"
+
+GAME_SYSTEM = """Сен Қазақстан мектебінің тәжірибелі математика мұғалімісің. Сабақтағы топтық ойынға (арқан тартыс, топтық жарыс, спиннер) сұрақтар банкін жасайсың. Тек схемаға сай JSON қайтар."""
+
+GAME_PROMPT = """Тақырып: {topic}
+Сынып: {grade}. Тіл: {language}. Күрделілік: {difficulty}.
+Карточкадағы формулалар мен мысал (тақырыптан ауытқымау үшін):
+{context}
+
+Талаптар:
+1. 6 санат (categories). Әр санат — осы тақырыптың бір дағдысы: формуланы не анықтаманы білу, тікелей есептеу, кері есеп, өмірлік есеп, қатені табу, логикалық сұрақ т.б. Санаттар жеңілден қиынға қарай реттелсін.
+2. Әр санатта 3 параллель сұрақ: түрі мен қиындығы бірдей, тек сандары не жағдайы әртүрлі — топтар бір уақытта әртүрлі, бірақ әділ сұрақ алады.
+3. Сұрақ қысқа (1–2 сөйлем), проектордан оқылатындай, ауызша не жылдам жазбаша 30–60 секундта шешілсін. Сынып бағдарламасынан аспа.
+4. 3 нұсқа, біреуі ғана дұрыс; қате нұсқалар оқушылардың типтік қателеріне негізделсін (таңба, формуланы шатастыру, есептеу қатесі). Нұсқаға тек жауаптың өзін жаз (сан өлшем бірлігімен, формула не қысқа сөз), «=» белгісі мен есептеуді жазба.
+5. Формулалар мен өрнектер LaTeX түрінде $...$ ішінде.
+6. explanation — шешу жолы 1–2 сөйлем.
+7. Дұрыс жауап сандық болса, check: expression (тек сандар, + - * / ** жақшалар, sqrt(); айнымалы мен өлшем бірлігі жоқ) және expected. Әр жауапты қайта есептеп шық.
+8. name — 1–3 сөз, icon — санатқа сай бір эмодзи (➕, 📐, 🧮, 🏪, 🔍, 🧠 т.б.)."""
 
 RETRY_PROMPT = """Жауабың тексеруден өтпеді. Қателер:
 {errors}
@@ -957,3 +995,60 @@ def generate_parallel_test(*, teacher, card: Card):
         soft_validate=lambda r: numeric_problems({"test": r.model_dump()["test"]}, parts=("questions",)),
     )
     return result.model_dump()["test"]
+
+
+# ---------------------------------------------------------------- Сыныптағы ойындардың сұрақтары
+
+
+def _game_context(card):
+    """Карточкадан ойын сұрақтарына керек қысқаша мазмұн: формулалар, анықтама, мысал есеп."""
+    understand = card.content.get("understand") or {}
+    theory = understand.get("theory") or {}
+    lines = [f"Карточка: {card.title}"]
+    for f in (theory.get("formulas") or [])[:4]:
+        lines.append(f"Формула: ${f.get('latex', '')}$ — {f.get('meaning', '')}")
+    if theory.get("definition"):
+        lines.append(f"Анықтама: {theory['definition']}")
+    problem = understand.get("problem") or card.source_text
+    if problem:
+        lines.append(f"Мысал есеп: {problem}")
+    if understand.get("final_answer"):
+        lines.append(f"Оның жауабы: {understand['final_answer']}")
+    return "\n".join(lines)[:2500]
+
+
+def generate_game_bank(*, teacher, card: Card):
+    """Карточка тақырыбына ойын сұрақтарының банкін жасайды. Қайтарады: games.clean_bank форматындағы dict."""
+    from . import games
+
+    check_daily_limit(teacher)
+    user_text = GAME_PROMPT.format(
+        topic=card.topic or card.title,
+        grade=card.grade,
+        language=LANGUAGE_NAMES.get(card.language, card.language),
+        difficulty=DIFFICULTY_NAMES.get(card.difficulty, card.difficulty),
+        context=_game_context(card),
+    )
+
+    def validate(result):
+        problems = []
+        if len({c.name.strip().lower() for c in result.categories}) != len(result.categories):
+            problems.append("Санаттардың аттары қайталанбауы керек.")
+        for c, category in enumerate(result.categories, 1):
+            for q, question in enumerate(category.questions, 1):
+                if len({o.strip() for o in question.options}) != 3:
+                    problems.append(f"{c}-санаттың {q}-сұрағы: нұсқалар қайталанбауы керек.")
+        return problems
+
+    result, _log = _run(
+        teacher=teacher,
+        card=card,
+        kind=GenerationLog.Kind.GAME,
+        system=GAME_SYSTEM,
+        user_text=user_text,
+        schema_cls=GameBankOut,
+        validate=validate,
+        soft_validate=lambda r: games.numeric_problems(r.model_dump()),
+    )
+    bank, _errors = games.clean_bank(result.model_dump(), shuffle=True)
+    return bank

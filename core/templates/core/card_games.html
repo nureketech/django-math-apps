@@ -1,0 +1,167 @@
+{% extends "core/base.html" %}
+{% load static i18n ui %}
+{% block title %}{% translate "Ойындар" %} · {{ card.title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
+{% block scripts %}
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/auto-render.min.js' %}"></script>
+<script defer src="{% static 'core/games.js' %}"></script>
+{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+  <a href="{% url 'card_detail' card.pk %}" class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800">{% icon "arrow-left" "size-4" %}{% translate "Карточкаға оралу" %}</a>
+  <h1 class="page-title mt-3 flex items-center gap-3">{% icon "trophy" "size-8 text-amber-500" %}{% translate "Сыныптағы ойындар" %}</h1>
+  <p class="mt-1 text-slate-500" data-math>{{ card.title }}</p>
+
+  {% if not bank %}
+  <section class="panel mt-8 overflow-hidden">
+    <div class="grid items-center gap-8 p-6 sm:p-10 md:grid-cols-[1fr_auto]">
+      <div>
+        <h2 class="text-2xl font-bold text-slate-900">{% translate "Алдымен ойын сұрақтарын жасайық" %}</h2>
+        <p class="mt-3 max-w-2xl text-lg text-slate-600">{% translate "ЖИ осы карточканың тақырыбына 6 санат жасайды, әр санатта 3 параллель сұрақ (түрі бірдей, сандары әртүрлі). Сұрақтар бір рет жасалады — содан кейін кез келген ойынды таңдап ойнай бересіз." %}</p>
+        <form method="post" action="{% url 'card_games_generate' card.pk %}" class="mt-6" x-data="{ busy: false }" @submit="busy = true">{% csrf_token %}
+          <button type="submit" class="btn btn-primary min-h-12 px-6 text-base" :disabled="busy">
+            <span x-show="!busy">{% icon "sparkles" %}</span>
+            <span x-show="busy" x-cloak class="inline-block size-5 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true"></span>
+            <span x-text="busy ? '{% translate "Сұрақтар жасалуда… (шамамен 30 секунд)" %}' : '{% translate "Ойын сұрақтарын жасау" %}'">{% translate "Ойын сұрақтарын жасау" %}</span>
+          </button>
+        </form>
+      </div>
+      <div class="flex gap-3 text-5xl sm:text-6xl" aria-hidden="true">
+        {% for k in kinds %}<span class="grid size-20 place-items-center rounded-3xl bg-gradient-to-br {{ k.color }} shadow-lg sm:size-24">{{ k.emoji }}</span>{% endfor %}
+      </div>
+    </div>
+  </section>
+  {% else %}
+
+  <h2 class="mt-8 text-lg font-bold text-slate-900">{% translate "1. Ойын түрін таңдаңыз" %}</h2>
+  <div class="mt-3 grid gap-5 md:grid-cols-3">
+    {% for k in kinds %}
+    <div x-data="{ n: {{ k.default_teams }}, names: [{% for name in k.names %}'{{ name|escapejs }}'{% if not forloop.last %}, {% endif %}{% endfor %}] }" class="panel flex flex-col overflow-hidden">
+      <div class="flex items-center gap-4 bg-gradient-to-br {{ k.color }} p-5 text-white">
+        <span class="grid size-16 shrink-0 place-items-center rounded-2xl bg-white/25 text-4xl shadow-inner" aria-hidden="true">{{ k.emoji }}</span>
+        <h3 class="text-2xl font-extrabold drop-shadow-sm">{{ k.title }}</h3>
+      </div>
+      <form method="get" action="{% url 'card_game_play' card.pk k.key %}" class="flex flex-1 flex-col gap-4 p-5">
+        <p class="text-slate-600">{{ k.about }}</p>
+        {% if k.choices|length > 1 %}
+        <label class="flex items-center justify-between gap-3 text-sm font-semibold text-slate-700">{% translate "Топ саны" %}
+          <select name="teams" class="input w-auto" x-model.number="n">
+            {% for c in k.choices %}<option value="{{ c }}" {% if c == k.default_teams %}selected{% endif %}>{% if c == 1 %}{% translate "1 — бүкіл сынып" %}{% else %}{{ c }}{% endif %}</option>{% endfor %}
+          </select>
+        </label>
+        {% else %}<input type="hidden" name="teams" value="{{ k.default_teams }}">{% endif %}
+        <div class="space-y-2">
+          <p class="text-sm font-semibold text-slate-700">{% translate "Топтардың аты" %}</p>
+          {% for name in k.names %}
+          <input class="input" name="name" x-model="names[{{ forloop.counter0 }}]" maxlength="30" aria-label="{% translate 'Топ аты' %} {{ forloop.counter }}"
+                 x-show="{{ forloop.counter }} <= n" :disabled="{{ forloop.counter }} > n" :placeholder="n === 1 ? '{% translate "Бүкіл сынып" %}' : '{{ name|escapejs }}'">
+          {% endfor %}
+        </div>
+        <button type="submit" class="btn btn-primary mt-auto min-h-12 text-base">{% icon "play" %}{% if k.key == "tug" %}{% translate "Тақтада ойнау" %}{% else %}{% translate "Ойнау" %}{% endif %}</button>
+      </form>
+      {% if k.key == "tug" %}
+      {# Оқушылар өз телефонымен ойнайды: жүйе екі топқа тең бөледі, әр дұрыс жауап арқанды тартады #}
+      <form method="post" action="{% url 'card_game_live' card.pk %}" class="space-y-3 border-t border-slate-100 bg-rose-50/40 p-5" x-data="{ busy: false }" @submit="busy = true">{% csrf_token %}
+        <template x-for="(nm, i) in names" :key="i"><input type="hidden" name="name" :value="nm"></template>
+        <p class="flex items-center gap-2 font-bold text-slate-800"><span class="text-2xl" aria-hidden="true">📱</span>{% translate "Әр оқушы өз телефонымен" %}</p>
+        <p class="text-sm text-slate-600">{% translate "Оқушылар QR арқылы кіреді, жүйе екі топқа тең бөледі. Әркім өз қарқынымен шешеді: әр дұрыс жауап арқанды өз тобына тартады, проекторда бәрі көрінеді." %}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <input class="input" name="class_label" maxlength="50" placeholder="{% translate 'Сынып, мысалы 8А' %}" aria-label="{% translate 'Сынып' %}">
+          <select class="input" name="length" aria-label="{% translate 'Ойын ұзақтығы' %}">
+            <option value="short">{% translate "Қысқа ойын" %}</option>
+            <option value="medium" selected>{% translate "Орташа ойын" %}</option>
+            <option value="long">{% translate "Ұзақ ойын" %}</option>
+          </select>
+        </div>
+        <button type="submit" class="btn min-h-12 w-full bg-rose-500 text-base text-white shadow-sm hover:bg-rose-600" :disabled="busy">{% icon "qr-code" %}{% translate "Телефонмен ойнау" %}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="mt-3 flex items-center gap-2 text-sm text-slate-500">{% icon "information-circle" "size-5" %}{% translate "Ойын проекторда толық экранда ашылады. Оқушылар тақтаға шығып жауап батырмасын басады немесе мұғалім басады." %}</p>
+
+  <section class="panel mt-10 p-5 sm:p-6" x-data="{ edit: {{ errors|yesno:'true,false' }} }">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 class="mr-auto text-lg font-bold text-slate-900">{% translate "2. Сұрақтар" %} <span class="text-slate-400">({{ count }})</span></h2>
+      <button type="button" class="btn btn-secondary text-sm" x-show="!edit" @click="edit = true">{% icon "pencil-square" "size-4" %}{% translate "Түзету" %}</button>
+      <form method="post" action="{% url 'card_games_generate' card.pk %}" x-data="{ busy: false }" @submit="if (!confirm('{% translate "Барлық сұрақтарды ЖИ қайта жасайды. Жалғастырасыз ба?" %}')) { $event.preventDefault(); } else { busy = true; }">{% csrf_token %}
+        <button type="submit" class="btn btn-ghost text-sm" :disabled="busy">
+          <span x-show="!busy">{% icon "arrow-path" "size-4" %}</span>
+          <span x-show="busy" x-cloak class="inline-block size-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600" aria-hidden="true"></span>
+          <span x-text="busy ? '{% translate "Жасалуда…" %}' : '{% translate "Қайта жасау" %}'">{% translate "Қайта жасау" %}</span>
+        </button>
+      </form>
+    </div>
+
+    {% if errors %}
+    <div class="mt-4 rounded-xl bg-rose-50 p-4 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">
+      <p class="font-semibold">{% translate "Сақталмады, мыналарды түзетіңіз:" %}</p>
+      <ul class="mt-1 list-inside list-disc">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {# Қарау #}
+    <div x-show="!edit" class="mt-5 grid gap-4 lg:grid-cols-2" data-math>
+      {% for cat in bank.categories %}
+      <details class="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200" {% if forloop.first %}open{% endif %}>
+        <summary class="flex cursor-pointer items-center gap-2 font-bold text-slate-800"><span class="text-2xl">{{ cat.icon }}</span>{{ forloop.counter }}. {{ cat.name }} <span class="ml-auto text-sm font-normal text-slate-400">{{ cat.questions|length }} {% translate "сұрақ" %}</span></summary>
+        <ol class="mt-3 space-y-3">
+          {% for q in cat.questions %}
+          <li class="rounded-xl bg-white p-3 ring-1 ring-slate-200">
+            <p class="font-medium text-slate-900">{{ q.question }}</p>
+            <div class="mt-2 flex flex-wrap gap-2 text-sm">
+              {% for opt in q.options %}<span class="rounded-lg px-2.5 py-1 {% if forloop.counter0 == q.correct_index %}bg-emerald-100 font-semibold text-emerald-800 ring-1 ring-emerald-300{% else %}bg-slate-100 text-slate-600{% endif %}">{% if forloop.counter0 == q.correct_index %}✓ {% endif %}{{ opt }}</span>{% endfor %}
+            </div>
+            {% if q.explanation %}<p class="mt-2 text-sm text-slate-500">{{ q.explanation }}</p>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+      </details>
+      {% endfor %}
+    </div>
+
+    {# Түзету #}
+    <form x-show="edit" x-cloak method="post" action="{% url 'card_games_save' card.pk %}" x-data="gameBankEditor" class="mt-5 space-y-5">{% csrf_token %}
+      {{ edit_data|json_script }}
+      <input type="hidden" name="payload" :value="JSON.stringify(data)">
+      <template x-for="(cat, c) in data.categories" :key="c">
+        <fieldset class="space-y-3 rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="w-6 text-right font-bold text-slate-400" x-text="(c + 1) + '.'"></span>
+            <input class="input w-16 text-center text-xl" x-model="cat.icon" maxlength="8" aria-label="{% translate 'Белгі' %}">
+            <input class="input min-w-0 flex-1 font-semibold" x-model="cat.name" maxlength="40" placeholder="{% translate 'Санат атауы' %}" aria-label="{% translate 'Санат атауы' %}">
+            <button type="button" class="btn btn-ghost px-2 text-rose-600" @click="data.categories.splice(c, 1)" :disabled="data.categories.length === 1" aria-label="{% translate 'Санатты өшіру' %}">{% icon "trash" "size-4" %}</button>
+          </div>
+          <template x-for="(q, j) in cat.questions" :key="j">
+            <div class="space-y-2 rounded-xl bg-white p-3 ring-1 ring-slate-200">
+              <div class="flex gap-2">
+                <textarea class="input" rows="2" x-model="q.question" placeholder="{% translate 'Сұрақ (формулалар $...$ ішінде)' %}" aria-label="{% translate 'Сұрақ' %}"></textarea>
+                <button type="button" class="btn btn-ghost self-start px-2 text-rose-600" @click="cat.questions.splice(j, 1)" :disabled="cat.questions.length === 1" aria-label="{% translate 'Сұрақты өшіру' %}">{% icon "trash" "size-4" %}</button>
+              </div>
+              <div class="grid gap-2 sm:grid-cols-3">
+                <template x-for="(opt, k) in q.options" :key="k">
+                  <label class="flex items-center gap-2 rounded-xl px-2 ring-1" :class="q.correct_index === k ? 'bg-emerald-50 ring-emerald-300' : 'ring-slate-200'">
+                    <input type="radio" class="size-4 accent-emerald-600" :name="'correct-' + c + '-' + j" :checked="q.correct_index === k" @change="q.correct_index = k" aria-label="{% translate 'Дұрыс жауап' %}">
+                    <input class="w-full border-0 bg-transparent py-2 text-sm focus:ring-0" x-model="q.options[k]" placeholder="{% translate 'Нұсқа' %}">
+                  </label>
+                </template>
+              </div>
+              <input class="input text-sm" x-model="q.explanation" placeholder="{% translate 'Түсіндірме (шешу жолы)' %}" aria-label="{% translate 'Түсіндірме' %}">
+            </div>
+          </template>
+          <button type="button" class="btn btn-ghost text-sm" x-show="cat.questions.length < 6" @click="cat.questions.push(newQuestion())">{% icon "plus" "size-4" %}{% translate "Сұрақ қосу" %}</button>
+        </fieldset>
+      </template>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-secondary text-sm" x-show="data.categories.length < 8" @click="data.categories.push({ name: '', icon: '⭐', questions: [newQuestion()] })">{% icon "plus" "size-4" %}{% translate "Санат қосу" %}</button>
+        <span class="ml-auto"></span>
+        <a href="{% url 'card_games' card.pk %}" class="btn btn-ghost">{% translate "Бас тарту" %}</a>
+        <button type="submit" class="btn btn-primary">{% icon "check-circle" %}{% translate "Сақтау" %}</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
