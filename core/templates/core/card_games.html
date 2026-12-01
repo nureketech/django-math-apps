@@ -58,25 +58,27 @@
                  x-show="{{ forloop.counter }} <= n" :disabled="{{ forloop.counter }} > n" :placeholder="n === 1 ? '{% translate "Бүкіл сынып" %}' : '{{ name|escapejs }}'">
           {% endfor %}
         </div>
-        <button type="submit" class="btn btn-primary mt-auto min-h-12 text-base">{% icon "play" %}{% if k.key == "tug" %}{% translate "Тақтада ойнау" %}{% else %}{% translate "Ойнау" %}{% endif %}</button>
+        <button type="submit" class="btn btn-primary mt-auto min-h-12 text-base">{% icon "play" %}{% translate "Тақтада ойнау" %}</button>
       </form>
-      {% if k.key == "tug" %}
-      {# Оқушылар өз телефонымен ойнайды: жүйе екі топқа тең бөледі, әр дұрыс жауап арқанды тартады #}
+      {# Оқушылар өз телефонымен ойнайды: жүйе топтарға тең бөледі, проекторда бәрі көрінеді #}
       <form method="post" action="{% url 'card_game_live' card.pk %}" class="space-y-3 border-t border-slate-100 bg-rose-50/40 p-5" x-data="{ busy: false }" @submit="busy = true">{% csrf_token %}
-        <template x-for="(nm, i) in names" :key="i"><input type="hidden" name="name" :value="nm"></template>
+        <input type="hidden" name="kind" value="{{ k.key }}">
+        <input type="hidden" name="teams" :value="n">
+        <template x-for="(nm, i) in names.slice(0, n)" :key="i"><input type="hidden" name="name" :value="nm"></template>
         <p class="flex items-center gap-2 font-bold text-slate-800"><span class="text-2xl" aria-hidden="true">📱</span>{% translate "Әр оқушы өз телефонымен" %}</p>
-        <p class="text-sm text-slate-600">{% translate "Оқушылар QR арқылы кіреді, жүйе екі топқа тең бөледі. Әркім өз қарқынымен шешеді: әр дұрыс жауап арқанды өз тобына тартады, проекторда бәрі көрінеді." %}</p>
-        <div class="grid grid-cols-2 gap-2">
+        <p class="text-sm text-slate-600">{{ k.phone_about }}</p>
+        <div class="grid gap-2 {% if k.key == 'tug' %}grid-cols-2{% endif %}">
           <input class="input" name="class_label" maxlength="50" placeholder="{% translate 'Сынып, мысалы 8А' %}" aria-label="{% translate 'Сынып' %}">
+          {% if k.key == "tug" %}
           <select class="input" name="length" aria-label="{% translate 'Ойын ұзақтығы' %}">
             <option value="short">{% translate "Қысқа ойын" %}</option>
             <option value="medium" selected>{% translate "Орташа ойын" %}</option>
             <option value="long">{% translate "Ұзақ ойын" %}</option>
           </select>
+          {% endif %}
         </div>
         <button type="submit" class="btn min-h-12 w-full bg-rose-500 text-base text-white shadow-sm hover:bg-rose-600" :disabled="busy">{% icon "qr-code" %}{% translate "Телефонмен ойнау" %}</button>
       </form>
-      {% endif %}
     </div>
     {% endfor %}
   </div>

@@ -1,0 +1,6 @@
+{% comment %}Топтың үздік үш оқушысы (team.leaders: [{name, correct}]) — Alpine x-for ішінде{% endcomment %}
+<ol class="mt-4 space-y-1.5" x-show="team.leaders.length">
+  <template x-for="(p, j) in team.leaders" :key="j">
+    <li class="flex items-center gap-2 rounded-xl bg-white/80 px-3 py-1.5 text-lg"><span x-text="['🥇','🥈','🥉'][j]"></span><span class="min-w-0 flex-1 truncate font-semibold text-slate-800" x-text="p.name"></span><span class="font-bold text-emerald-700 tabular-nums" x-text="'✓ ' + p.correct"></span></li>
+  </template>
+</ol>

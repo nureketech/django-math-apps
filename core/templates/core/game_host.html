@@ -1,6 +1,6 @@
 {% extends "core/base.html" %}
 {% load static i18n ui %}
-{% block title %}{% translate "Арқан тартыс" %} · {{ assignment.code }}{% endblock %}
+{% block title %}{{ kind.title }} · {{ assignment.code }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">{% endblock %}
 {% block scripts %}
 <script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
@@ -11,27 +11,28 @@
 {% block header %}{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
-<div x-data="gameHost" data-state-url="{% url 'game_host_state' assignment.pk %}" data-control-url="{% url 'game_control' assignment.pk %}"
-     class="game flex min-h-screen flex-col bg-gradient-to-b from-sky-50 via-white to-rose-50">
+<div x-data="{% if kind_key == 'race' %}gameHostRace{% elif kind_key == 'spinner' %}gameHostSpinner{% else %}gameHost{% endif %}"
+     data-state-url="{% url 'game_host_state' assignment.pk %}" data-control-url="{% url 'game_control' assignment.pk %}"
+     class="game flex min-h-screen flex-col {% if kind_key == 'spinner' %}bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600{% elif kind_key == 'race' %}bg-gradient-to-br from-amber-50 via-white to-sky-50{% else %}bg-gradient-to-b from-sky-50 via-white to-rose-50{% endif %}">
   {{ state|json_script:"game-state" }}
 
-  <header class="flex flex-wrap items-center gap-3 border-b border-slate-200/70 bg-white/85 px-4 py-2.5 backdrop-blur sm:px-5">
+  <header class="flex flex-wrap items-center gap-3 border-b border-slate-200/70 bg-white/90 px-4 py-2.5 backdrop-blur sm:px-5">
     <a href="{% url 'card_games' card.pk %}" class="rounded-xl" title="{% translate 'Ойындар тізіміне оралу' %}">{% include "core/partials/logo_mark.html" with cls="size-10" %}</a>
     <div class="min-w-0">
       <p class="truncate text-lg font-bold text-slate-900" data-math>{{ card.title }}</p>
-      <p class="text-sm font-semibold text-slate-500">📱 {{ kind.emoji }} {% translate "Арқан тартыс" %} · {{ assignment.class_label }}</p>
+      <p class="text-sm font-semibold text-slate-500">📱 {{ kind.emoji }} {{ kind.title }} · {{ assignment.class_label }}</p>
     </div>
     <div class="ml-auto flex flex-wrap items-center gap-2">
       <span class="badge bg-white py-1.5 text-base text-indigo-700 ring-1 ring-indigo-200">{% translate "Код:" %} <b class="font-mono tracking-widest">{{ assignment.code }}</b></span>
       <span class="badge bg-white py-1.5 text-base text-slate-700 ring-1 ring-slate-200">{% icon "users" "size-5 text-indigo-600" %}<b class="tabular-nums" x-text="s.players"></b></span>
       <button type="button" class="btn btn-ghost min-h-10 px-3" @click="toggleSound()" :aria-pressed="sound.toString()" :title="sound ? '{% translate "Дыбысты өшіру" %}' : '{% translate "Дыбысты қосу" %}'"><span class="text-lg" x-text="sound ? '🔊' : '🔇'"></span></button>
       <button type="button" class="btn btn-ghost min-h-10 text-sm" @click="fullscreen()">{% icon "arrows-pointing-out" "size-4" %}{% translate "Толық экран" %}</button>
-      <button type="button" class="btn btn-ghost min-h-10 text-sm text-rose-600 hover:bg-rose-50" x-show="s.state === 'question'" x-cloak @click="if (confirm('{% translate "Ойынды аяқтайсыз ба? Жеңімпаз арқанның орнына қарай анықталады." %}')) act('finish')">{% icon "x-mark" "size-4" %}{% translate "Аяқтау" %}</button>
+      <button type="button" class="btn btn-ghost min-h-10 text-sm text-rose-600 hover:bg-rose-50" x-show="s.state !== 'lobby' && s.state !== 'finished'" x-cloak @click="if (confirm('{% translate "Ойынды аяқтайсыз ба? Жеңімпаз қазіргі ұпай бойынша анықталады." %}')) act('finish')">{% icon "x-mark" "size-4" %}{% translate "Аяқтау" %}</button>
       <button type="button" class="btn btn-ghost min-h-10 text-sm" x-show="s.state === 'finished' && !showResult" x-cloak @click="showResult = true">{% icon "trophy" "size-4" %}{% translate "Нәтиже" %}</button>
     </div>
   </header>
 
-  {# ---------------------------------------------------------------- Күту бөлмесі #}
+  {# ---------------------------------------------------------------- Күту бөлмесі (барлық ойынға ортақ) #}
   <main x-show="s.state === 'lobby'" class="grid flex-1 items-start gap-6 p-4 sm:p-6 lg:grid-cols-[auto_minmax(0,1fr)]">
     <section class="panel mx-auto w-full max-w-sm p-6 text-center">
       <p class="text-lg font-bold text-slate-900">{% translate "Телефонмен кіріңдер" %}</p>
@@ -42,12 +43,12 @@
       <p class="font-mono text-5xl font-black tracking-[0.2em] text-slate-900">{{ assignment.code }}</p>
     </section>
     <section class="space-y-5">
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="grid gap-4" :class="gridClass()">
         <template x-for="(team, i) in s.teams" :key="i">
           <div class="min-h-56 rounded-3xl p-5 ring-2" :class="team.style.soft + ' ' + team.style.ring">
             <div class="flex items-center gap-3">
               <span class="grid size-14 place-items-center rounded-2xl text-4xl shadow-sm" :class="team.style.solid" x-text="team.emoji"></span>
-              <h2 class="min-w-0 flex-1 truncate text-3xl font-extrabold" :class="team.style.text" x-text="team.name"></h2>
+              <h2 class="min-w-0 flex-1 truncate font-extrabold" :class="[team.style.text, s.teams.length > 2 ? 'text-2xl' : 'text-3xl']" x-text="team.name"></h2>
               <span class="rounded-xl bg-white px-3 py-1 text-2xl font-black text-slate-900 tabular-nums ring-1 ring-slate-200" x-text="team.count"></span>
             </div>
             <div class="mt-4 flex flex-wrap gap-2">
@@ -60,13 +61,14 @@
         </template>
       </div>
       <div class="flex flex-wrap items-center gap-4">
-        <button type="button" class="btn btn-lg min-h-16 bg-rose-500 px-8 text-xl text-white shadow-lg hover:bg-rose-600" @click="act('start')" :disabled="!s.players || busy">🪢 {% translate "Ойынды бастау" %}</button>
-        <p class="max-w-md text-slate-600">{% translate "Жүйе оқушыларды кірген ретімен екі топқа тең бөледі. Ойын басталғаннан кейін де қосылуға болады." %}</p>
+        <button type="button" class="btn btn-lg min-h-16 bg-rose-500 px-8 text-xl text-white shadow-lg hover:bg-rose-600" @click="act('start')" :disabled="!s.players || busy">{{ kind.emoji }} {% translate "Ойынды бастау" %}</button>
+        <p class="max-w-md {% if kind_key == 'spinner' %}text-white/90{% else %}text-slate-600{% endif %}">{% translate "Жүйе оқушыларды кірген ретімен топтарға тең бөледі. Ойын басталғаннан кейін де қосылуға болады." %}</p>
       </div>
     </section>
   </main>
 
-  {# ---------------------------------------------------------------- Ойын #}
+  {% if kind_key == "tug" %}
+  {# ================================================================ Арқан тартыс #}
   <main x-show="s.state !== 'lobby'" x-cloak class="flex flex-1 flex-col gap-4 p-3 sm:p-5">
     <section class="tug-arena relative h-48 shrink-0 overflow-hidden rounded-3xl shadow-sm ring-1 ring-slate-200 sm:h-64" aria-label="{% translate 'Арқан' %}">
       <div class="tug-zone tug-zone-left"></div>
@@ -79,7 +81,6 @@
       <div class="tug-team tug-team-left" :class="pulling === 0 ? 'tug-heave' : ''" aria-hidden="true"><span x-text="s.teams[0].emoji"></span><span x-text="s.teams[0].emoji"></span><span x-text="s.teams[0].emoji"></span></div>
       <div class="tug-team tug-team-right" :class="pulling === 1 ? 'tug-heave' : ''" aria-hidden="true"><span x-text="s.teams[1].emoji"></span><span x-text="s.teams[1].emoji"></span><span x-text="s.teams[1].emoji"></span></div>
     </section>
-
     <div class="grid flex-1 gap-4 md:grid-cols-2">
       <template x-for="(team, i) in s.teams" :key="i">
         <section class="flex flex-col rounded-3xl p-5 ring-2" :class="team.style.soft + ' ' + team.style.ring">
@@ -98,11 +99,7 @@
               <p class="text-5xl font-black text-emerald-600 tabular-nums" x-text="team.correct"></p>
             </div>
           </div>
-          <ol class="mt-4 space-y-1.5" x-show="team.leaders.length">
-            <template x-for="(p, j) in team.leaders" :key="j">
-              <li class="flex items-center gap-2 rounded-xl bg-white/80 px-3 py-1.5 text-lg"><span x-text="['🥇','🥈','🥉'][j]"></span><span class="min-w-0 flex-1 truncate font-semibold text-slate-800" x-text="p.name"></span><span class="font-bold text-emerald-700 tabular-nums" x-text="'✓ ' + p.correct"></span></li>
-            </template>
-          </ol>
+          {% include "core/partials/game_leaders.html" %}
         </section>
       </template>
     </div>
@@ -110,17 +107,173 @@
       <span x-show="s.players" x-text="' · {% translate "бәрін шешкендер:" %} ' + s.done + ' / ' + s.players"></span></p>
   </main>
 
+  {% elif kind_key == "race" %}
+  {# ================================================================ Топтық жарыс #}
+  <main x-show="s.state !== 'lobby'" x-cloak class="flex flex-1 flex-col gap-4 p-3 sm:p-5">
+    <div class="flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200">
+      <span class="grid size-14 place-items-center rounded-2xl bg-amber-100 text-3xl" x-text="s.category.icon"></span>
+      <div class="min-w-0">
+        <p class="text-sm font-semibold text-slate-500" x-text="'{% translate "Раунд" %} ' + (s.round + 1) + ' / ' + s.total"></p>
+        <p class="truncate text-2xl font-extrabold text-slate-900" x-text="s.category.name"></p>
+      </div>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <button type="button" class="btn btn-lg bg-amber-500 text-white shadow-sm hover:bg-amber-600" x-show="s.state === 'question'" @click="act('reveal')" :disabled="busy">{% icon "eye" %}{% translate "Жауаптарды ашу" %}</button>
+        <button type="button" class="btn btn-lg btn-primary" x-show="s.state === 'reveal'" @click="act('next')" :disabled="busy">
+          <span x-text="s.round < s.total - 1 ? '{% translate "Келесі раунд" %}' : '{% translate "Жеңімпазды жариялау" %} 🏆'"></span>{% icon "chevron-right" %}
+        </button>
+      </div>
+    </div>
+    <div class="grid flex-1 gap-4" :class="gridClass()">
+      <template x-for="(team, i) in s.teams" :key="i">
+        <section class="flex flex-col rounded-3xl p-4 ring-2 sm:p-5" :class="team.style.soft + ' ' + team.style.ring">
+          <div class="flex items-center gap-3">
+            <span class="grid size-12 shrink-0 place-items-center rounded-2xl text-3xl shadow-sm" :class="team.style.solid" x-text="team.emoji"></span>
+            <h2 class="min-w-0 flex-1 truncate text-xl font-extrabold sm:text-2xl" :class="team.style.text" x-text="team.name"></h2>
+            <span class="rounded-xl bg-white px-3 py-1 text-2xl font-black text-slate-900 tabular-nums ring-1 ring-slate-200" x-text="s.scores[i]"></span>
+          </div>
+          <template x-if="view[i]">
+            <div class="mt-4 flex flex-1 flex-col gap-3">
+              <p class="game-question" x-text="view[i].question.text"></p>
+              <div class="grid gap-2">
+                <template x-for="(opt, k) in view[i].question.options" :key="qkey + '-' + i + '-' + k">
+                  <div class="game-option cursor-default" :class="view[i].correct_index === undefined ? 'bg-white' : (k === view[i].correct_index ? 'bg-emerald-500 text-white' : 'bg-white opacity-45')">
+                    <span class="game-letter" x-text="letter(k)"></span><span class="min-w-0" x-text="opt"></span>
+                  </div>
+                </template>
+              </div>
+              <div class="mt-auto rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+                <p class="flex items-center justify-between text-lg font-semibold text-slate-700"><span>{% translate "Жауап берді" %}</span><b class="tabular-nums" x-text="(s.columns[i] || {}).answered + ' / ' + (s.columns[i] || {}).members"></b></p>
+                <div class="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full bg-indigo-500 transition-all duration-500" :style="'width:' + pct((s.columns[i] || {}).answered, (s.columns[i] || {}).members) + '%'"></div></div>
+                <template x-if="view[i].correct_index !== undefined">
+                  <div class="mt-3 border-t border-slate-100 pt-3">
+                    <p class="text-lg font-extrabold text-emerald-700" x-text="'✓ ' + s.columns[i].correct + ' / ' + s.columns[i].members + (s.columns[i].points !== null ? '  →  +' + s.columns[i].points : '')"></p>
+                    <p class="mt-1 text-slate-600" x-text="view[i].explanation"></p>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </section>
+      </template>
+    </div>
+  </main>
+
+  {% else %}
+  {# ================================================================ Спиннер #}
+  <main x-show="s.state !== 'lobby'" x-cloak class="grid flex-1 items-center gap-6 p-3 sm:p-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <section class="relative mx-auto aspect-square w-full max-w-[min(76vh,40rem)]">
+      <svg viewBox="0 0 400 400" class="size-full drop-shadow-2xl" role="img" aria-label="{% translate 'Ойын дөңгелегі' %}">
+        <circle cx="200" cy="200" r="198" fill="#1e1b4b"/>
+        <circle cx="200" cy="200" r="193" fill="#f59e0b"/>
+        <g x-ref="rotor"></g>
+      </svg>
+      <svg class="spin-pointer" viewBox="0 0 48 58" aria-hidden="true"><path d="M24 54L6 18C3.5 13 7 4 14 4H34C41 4 44.5 13 42 18L24 54Z" fill="#EF4444" stroke="#1E1B4B" stroke-width="4" stroke-linejoin="round"/><circle cx="24" cy="16" r="6" fill="#FDE047" stroke="#1E1B4B" stroke-width="3"/></svg>
+      <button type="button" class="spin-button" @click="act('spin')" :disabled="!canSpin()">
+        <span class="text-3xl" aria-hidden="true">🚀</span><span>{% translate "Айналдыр" %}</span>
+      </button>
+    </section>
+    <aside class="space-y-4">
+      <div class="rounded-3xl bg-white p-5 shadow-xl">
+        <p class="text-sm font-semibold text-slate-500">{% translate "Кезек" %}</p>
+        <p class="mt-1 flex items-center gap-3 text-3xl font-extrabold" :class="s.teams[s.turn].style.text">
+          <span class="grid size-12 place-items-center rounded-2xl text-3xl" :class="s.teams[s.turn].style.solid" x-text="s.teams[s.turn].emoji"></span><span class="min-w-0 truncate" x-text="s.teams[s.turn].name"></span>
+        </p>
+        <button type="button" class="btn btn-primary mt-4 min-h-12 w-full text-lg" @click="act('spin')" :disabled="!canSpin()">🎡 {% translate "Дөңгелекті айналдыру" %}</button>
+        <p class="mt-2 text-center text-sm text-slate-500" x-text="'{% translate "Қалған сұрақ:" %} ' + s.left"></p>
+      </div>
+      <ol class="space-y-2" aria-label="{% translate 'Ұпайлар' %}">
+        <template x-for="(team, i) in s.teams" :key="i">
+          <li class="flex items-center gap-3 rounded-2xl bg-white/95 px-4 py-3 shadow ring-4 transition" :class="i === s.turn ? team.style.ring : 'ring-transparent'">
+            <span class="text-2xl" x-text="team.emoji"></span>
+            <span class="min-w-0 flex-1 truncate font-bold text-slate-800" x-text="team.name"></span>
+            <span class="text-sm text-slate-500" x-text="'👥 ' + team.count"></span>
+            <span class="text-2xl font-black text-slate-900 tabular-nums" x-text="s.scores[i]"></span>
+          </li>
+        </template>
+      </ol>
+    </aside>
+  </main>
+
+  {# Сұрақ проекторда: кезектегі топ телефоннан жауап береді #}
+  <div x-show="s.state === 'question' && s.current && !spinning" x-cloak class="fixed inset-0 z-40 grid place-items-center bg-indigo-950/70 p-3 backdrop-blur-sm sm:p-6" x-transition.opacity>
+    <template x-if="s.current && view.current">
+      <div class="game-pop w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-2xl" role="dialog" aria-modal="true">
+        <div class="flex items-center gap-3 px-6 py-4" :style="'background:' + s.sectors[s.current.sector].color">
+          <span class="text-4xl" x-text="s.sectors[s.current.sector].icon"></span>
+          <div class="min-w-0">
+            <p class="text-sm font-bold text-slate-900/70" x-text="s.teams[s.current.team].emoji + ' ' + s.teams[s.current.team].name + ' {% translate "жауап береді" %}'"></p>
+            <h2 class="truncate text-2xl font-extrabold text-slate-900" x-text="s.sectors[s.current.sector].name"></h2>
+          </div>
+          <span class="ml-auto rounded-xl bg-white px-3 py-1 text-lg font-black text-slate-900 shadow" x-text="'+' + s.sectors[s.current.sector].points + ' ⭐'"></span>
+        </div>
+        <div class="space-y-5 p-6">
+          <p class="game-question text-center" x-text="view.current.text"></p>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <template x-for="(opt, k) in view.current.options" :key="qkey + '-' + k">
+              <div class="game-option cursor-default bg-white"><span class="game-letter" x-text="letter(k)"></span><span class="min-w-0" x-text="opt"></span></div>
+            </template>
+          </div>
+          <div class="flex flex-wrap items-center gap-4 rounded-2xl bg-slate-50 p-4">
+            <span class="text-4xl font-black tabular-nums" :class="secondsLeft() <= 5 ? 'text-rose-600' : 'text-slate-900'" x-text="secondsLeft()"></span>
+            <div class="min-w-0 flex-1">
+              <p class="font-semibold text-slate-700" x-text="'{% translate "Жауап берді:" %} ' + s.current.answered + ' / ' + s.current.members"></p>
+              <div class="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200"><div class="h-full rounded-full bg-indigo-500 transition-all duration-500" :style="'width:' + pct(s.current.answered, s.current.members) + '%'"></div></div>
+            </div>
+            <button type="button" class="btn btn-primary" @click="act('reveal')" :disabled="busy">{% icon "eye" %}{% translate "Жауапты ашу" %}</button>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  {# Нәтиже: дұрыс жауап және топтың ұпайы (немесе бонус) #}
+  <div x-show="s.state === 'reveal' && s.last && showLast && !spinning" x-cloak class="fixed inset-0 z-40 grid place-items-center bg-indigo-950/70 p-3 backdrop-blur-sm sm:p-6" x-transition.opacity>
+    <template x-if="s.last">
+      <div class="game-pop w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-2xl" role="dialog" aria-modal="true">
+        <div class="flex items-center gap-3 px-6 py-4" :style="'background:' + s.sectors[s.last.sector].color">
+          <span class="text-4xl" x-text="s.sectors[s.last.sector].icon"></span>
+          <h2 class="min-w-0 truncate text-2xl font-extrabold text-slate-900" x-text="s.teams[s.last.team].emoji + ' ' + s.teams[s.last.team].name"></h2>
+          <span class="ml-auto rounded-xl bg-white px-3 py-1 text-2xl font-black text-emerald-700 shadow" x-text="'+' + s.last.points"></span>
+        </div>
+        <div class="space-y-5 p-6" x-show="s.last.type === 'question' && view.last">
+          <p class="game-question text-center" x-text="view.last ? view.last.text : ''"></p>
+          <div class="grid gap-3 sm:grid-cols-3">
+            <template x-for="(opt, k) in (view.last ? view.last.options : [])" :key="qkey + '-l-' + k">
+              <div class="game-option cursor-default" :class="k === s.last.correct_index ? 'bg-emerald-500 text-white' : 'bg-white opacity-45'"><span class="game-letter" x-text="letter(k)"></span><span class="min-w-0" x-text="opt"></span></div>
+            </template>
+          </div>
+          <div class="rounded-2xl bg-emerald-50 p-4">
+            <p class="text-xl font-extrabold text-emerald-800" x-text="'✓ ' + s.last.correct + ' / ' + s.last.members + ' {% translate "дұрыс жауап берді" %}'"></p>
+            <p class="mt-1 text-slate-700" x-text="view.last ? view.last.explanation : ''"></p>
+          </div>
+        </div>
+        <div class="p-8 text-center" x-show="s.last.type === 'bonus'">
+          <p class="text-6xl" aria-hidden="true">🎁</p>
+          <p class="mt-2 text-3xl font-extrabold text-slate-900" x-text="'{% translate "Супер бонус!" %} +' + s.last.points"></p>
+        </div>
+        <div class="flex justify-end border-t border-slate-100 p-4">
+          <button type="button" class="btn btn-primary min-h-12 px-6 text-lg" @click="showLast = false">{% translate "Келесі кезек" %}{% icon "arrow-right" %}</button>
+        </div>
+      </div>
+    </template>
+  </div>
+  {% endif %}
+
   {# ---------------------------------------------------------------- Жеңімпаз #}
   <div x-show="s.state === 'finished' && showResult" x-cloak class="fixed inset-0 z-50 grid place-items-center bg-slate-900/70 p-4 backdrop-blur-sm" x-transition.opacity>
     <div class="game-pop w-full max-w-2xl rounded-3xl bg-white p-6 text-center shadow-2xl sm:p-8" role="dialog" aria-modal="true" aria-labelledby="game-host-result">
       <p class="game-trophy text-7xl" aria-hidden="true" x-text="s.winner === null ? '🤝' : '🏆'"></p>
       <h2 id="game-host-result" class="mt-3 text-3xl font-extrabold text-slate-900"
-          x-text="s.winner === null ? '{% translate "Тең түсті! Екі топ та жарайсыңдар!" %}' : '«' + s.teams[s.winner].name + '» {% translate "арқанды тартып алды!" %} 🎉'"></h2>
+          x-text="s.winner === null ? '{% translate "Тең түсті! Барлығы жарайсыңдар!" %}' : {% if kind_key == 'tug' %}'«' + s.teams[s.winner].name + '» {% translate "арқанды тартып алды!" %} 🎉'{% else %}'{% translate "Жеңімпаз —" %} «' + s.teams[s.winner].name + '»! 🎉'{% endif %}"></h2>
       <div class="mt-6 grid gap-3 sm:grid-cols-2">
-        <template x-for="(team, i) in s.teams" :key="i">
+        <template x-for="(team, i) in ranked()" :key="i">
           <div class="rounded-2xl p-4 text-left ring-2" :class="team.style.soft + ' ' + team.style.ring">
-            <p class="flex items-center gap-2 text-xl font-extrabold" :class="team.style.text"><span x-text="(s.winner === i ? '🏆 ' : '') + team.emoji"></span><span class="truncate" x-text="team.name"></span></p>
+            <p class="flex items-center gap-2 text-xl font-extrabold" :class="team.style.text"><span x-text="team.medal + ' ' + team.emoji"></span><span class="truncate" x-text="team.name"></span></p>
+            {% if kind_key == "tug" %}
             <p class="mt-2 text-slate-700"><b class="tabular-nums" x-text="team.correct"></b> {% translate "дұрыс жауап" %} · <b class="tabular-nums" x-text="fmt(team.avg)"></b> {% translate "бір оқушыға" %} · 👥 <span x-text="team.count"></span></p>
+            {% else %}
+            <p class="mt-2 text-slate-700"><b class="text-2xl tabular-nums" x-text="team.score"></b> {% translate "ұпай" %} · 👥 <span x-text="team.count"></span></p>
+            {% endif %}
             <p class="mt-1 text-sm text-slate-600" x-show="team.leaders.length" x-text="'{% translate "Үздік:" %} ' + team.leaders.map(function (p) { return p.name + ' (' + p.correct + ')'; }).join(', ')"></p>
           </div>
         </template>

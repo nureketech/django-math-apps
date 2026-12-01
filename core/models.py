@@ -133,7 +133,7 @@ class Assignment(models.Model):
         PRE = "pre", "Алдын ала тест"
         POST = "post", "Кейінгі тест"
         LIVE = "live", "Тірі викторина"
-        GAME = "game", "Арқан тартыс (телефонмен)"
+        GAME = "game", "Сынып ойыны (телефонмен)"
 
     class LiveState(models.TextChoices):
         LOBBY = "lobby", "Күту"

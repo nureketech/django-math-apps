@@ -280,6 +280,36 @@
       return String(text).replace(/[&<>"]/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; });
     }
 
+    // Дөңгелектің SVG-і: секторлар (санаттар + бонус), атаулары, белгілері, шеттегі шамдар
+    function wheelMarkup(sectors) {
+      var n = sectors.length;
+      var a = 360 / n;
+      var R = 186;
+      var parts = [];
+      sectors.forEach(function (s, i) {
+        var start = (-90 + i * a) * Math.PI / 180;
+        var end = (-90 + (i + 1) * a) * Math.PI / 180;
+        var x1 = 200 + R * Math.cos(start), y1 = 200 + R * Math.sin(start);
+        var x2 = 200 + R * Math.cos(end), y2 = 200 + R * Math.sin(end);
+        var large = a > 180 ? 1 : 0;
+        parts.push('<path d="M200 200 L' + x1.toFixed(2) + " " + y1.toFixed(2) + " A" + R + " " + R + " 0 " + large + " 1 " + x2.toFixed(2) + " " + y2.toFixed(2) + ' Z" fill="' + s.color + '" stroke="#1e1b4b" stroke-width="3"/>');
+        var mid = -90 + (i + 0.5) * a;
+        var fill = DARK_TEXT[s.color] ? "#1e1b4b" : "#ffffff";
+        var name = s.name.length > 13 ? s.name.slice(0, 12) + "…" : s.name;
+        parts.push(
+          '<g transform="rotate(' + mid.toFixed(2) + ' 200 200)">' +
+            '<text x="' + (200 + R * 0.8) + '" y="200" text-anchor="middle" dominant-baseline="central" font-size="30" transform="rotate(90 ' + (200 + R * 0.8) + ' 200)" font-family="Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif">' + svgEscape(s.icon) + "</text>" +
+            '<text x="' + (200 + R * 0.5) + '" y="200" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="800" fill="' + fill + '">' + svgEscape(name) + "</text>" +
+          "</g>"
+        );
+      });
+      for (var i = 0; i < n; i++) {
+        var ang = (-90 + i * a) * Math.PI / 180;
+        parts.push('<circle cx="' + (200 + 191 * Math.cos(ang)).toFixed(2) + '" cy="' + (200 + 191 * Math.sin(ang)).toFixed(2) + '" r="4.5" fill="#fef08a" stroke="#1e1b4b" stroke-width="2"/>');
+      }
+      return parts.join("");
+    }
+
     Alpine.data("gameSpinner", function () {
       var cfg = readConfig();
       var cats = cfg.bank.categories;
@@ -302,32 +332,7 @@
           this.$nextTick(function () { self.draw(); });
         },
         draw: function () {
-          var n = sectors.length;
-          var a = 360 / n;
-          var R = 186;
-          var parts = [];
-          sectors.forEach(function (s, i) {
-            var start = (-90 + i * a) * Math.PI / 180;
-            var end = (-90 + (i + 1) * a) * Math.PI / 180;
-            var x1 = 200 + R * Math.cos(start), y1 = 200 + R * Math.sin(start);
-            var x2 = 200 + R * Math.cos(end), y2 = 200 + R * Math.sin(end);
-            var large = a > 180 ? 1 : 0;
-            parts.push('<path d="M200 200 L' + x1.toFixed(2) + " " + y1.toFixed(2) + " A" + R + " " + R + " 0 " + large + " 1 " + x2.toFixed(2) + " " + y2.toFixed(2) + ' Z" fill="' + s.color + '" stroke="#1e1b4b" stroke-width="3"/>');
-            var mid = -90 + (i + 0.5) * a;
-            var fill = DARK_TEXT[s.color] ? "#1e1b4b" : "#ffffff";
-            var name = s.name.length > 13 ? s.name.slice(0, 12) + "…" : s.name;
-            parts.push(
-              '<g transform="rotate(' + mid.toFixed(2) + ' 200 200)">' +
-                '<text x="' + (200 + R * 0.8) + '" y="200" text-anchor="middle" dominant-baseline="central" font-size="30" transform="rotate(90 ' + (200 + R * 0.8) + ' 200)" font-family="Apple Color Emoji,Segoe UI Emoji,Noto Color Emoji,sans-serif">' + svgEscape(s.icon) + "</text>" +
-                '<text x="' + (200 + R * 0.5) + '" y="200" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="800" fill="' + fill + '">' + svgEscape(name) + "</text>" +
-              "</g>"
-            );
-          });
-          for (var i = 0; i < n; i++) {
-            var ang = (-90 + i * a) * Math.PI / 180;
-            parts.push('<circle cx="' + (200 + 191 * Math.cos(ang)).toFixed(2) + '" cy="' + (200 + 191 * Math.sin(ang)).toFixed(2) + '" r="4.5" fill="#fef08a" stroke="#1e1b4b" stroke-width="2"/>');
-          }
-          this.$refs.rotor.innerHTML = parts.join("");
+          this.$refs.rotor.innerHTML = wheelMarkup(sectors);
           this.$refs.rotor.setAttribute("transform", "rotate(" + rotation + " 200 200)");
         },
         sectorAt: function (deg) {
@@ -419,22 +424,21 @@
         },
       });
     });
-    /* ---------------------------------------------------------- Телефонмен арқан тартыс: проектор (team_game.py) */
+    /* ---------------------------------------------------------- Телефонмен ойындар: проектор (team_game.py) */
     function csrf() {
       var meta = document.querySelector('meta[name="csrf-token"]');
       return meta ? meta.content : "";
     }
 
-    Alpine.data("gameHost", function () {
+    // Үш ойынның проектор беттеріне ортақ: күйді 1 с сайын сұрау, батырмалар, жеңімпаз терезесі
+    function hostBase(extra) {
       var stateUrl = "";
       var controlUrl = "";
       var timer = null;
-      var lastPull = 0;
-      return {
+      return Object.assign({
         s: JSON.parse(document.getElementById("game-state").textContent),
         sound: Sfx.on,
         busy: false,
-        pulling: null,
         showResult: true,
         celebrated: false,
         init: function () {
@@ -442,6 +446,7 @@
           stateUrl = this.$el.dataset.stateUrl;
           controlUrl = this.$el.dataset.controlUrl;
           this.celebrated = this.s.state === "finished"; // бетті қайта ашқанда фанфара қайталанбайды
+          if (this.setup) this.setup();
           timer = setInterval(function () { self.poll(); }, 1000);
           document.addEventListener("visibilitychange", function () { if (!document.hidden) self.poll(); });
         },
@@ -454,14 +459,9 @@
             .catch(function () {});
         },
         apply: function (s) {
-          var self = this;
-          var before = this.s.pos;
+          var before = this.s;
           this.s = s;
-          if (s.state === "question" && s.pos !== before) {
-            this.pulling = s.pos < before ? 0 : 1;
-            setTimeout(function () { self.pulling = null; }, 650);
-            if (Date.now() - lastPull > 500) { lastPull = Date.now(); Sfx.pull(); }
-          }
+          if (this.onState) this.onState(before, s);
           if (s.state === "finished" && !this.celebrated) {
             this.celebrated = true;
             this.showResult = true;
@@ -486,43 +486,207 @@
             .catch(function () {})
             .finally(function () { self.busy = false; });
         },
-        shift: function () { return this.s.win ? (this.s.pos / this.s.win) * 28 : 0; },
+        math: function () {
+          var root = this.$root;
+          this.$nextTick(function () { if (window.renderMath) window.renderMath(root); });
+        },
+        letter: function (k) { return "ABCDEF".charAt(k); },
+        pct: function (a, b) { return b ? Math.round((100 * (a || 0)) / b) : 0; },
         fmt: function (v) { return (Math.round(v * 10) / 10).toString().replace(".", ","); },
+        gridClass: function () { return { 2: "md:grid-cols-2", 3: "md:grid-cols-3", 4: "md:grid-cols-2 xl:grid-cols-4" }[this.s.teams.length] || ""; },
+        ranked: function () {
+          var s = this.s;
+          var medals = ["🥇", "🥈", "🥉", "🏅"];
+          var key = function (t, i) { return s.kind === "tug" ? t.avg : (s.scores || [])[i] || 0; };
+          return s.teams
+            .map(function (t, i) { return Object.assign({}, t, { score: (s.scores || [])[i] || 0, rank: key(t, i) }); })
+            .sort(function (a, b) { return b.rank - a.rank; })
+            .map(function (t, i) { return Object.assign(t, { medal: medals[Math.min(i, 3)] }); });
+        },
         toggleSound: function () { this.sound = Sfx.toggle(); },
         fullscreen: function () {
           if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {});
           else document.exitFullscreen().catch(function () {});
         },
-      };
+      }, extra);
+    }
+
+    // Арқан тартыс
+    Alpine.data("gameHost", function () {
+      var lastPull = 0;
+      return hostBase({
+        pulling: null,
+        onState: function (before, s) {
+          var self = this;
+          if (s.state === "question" && s.pos !== before.pos) {
+            this.pulling = s.pos < before.pos ? 0 : 1;
+            setTimeout(function () { self.pulling = null; }, 650);
+            if (Date.now() - lastPull > 500) { lastPull = Date.now(); Sfx.pull(); }
+          }
+        },
+        shift: function () { return this.s.win ? (this.s.pos / this.s.win) * 28 : 0; },
+      });
     });
 
-    /* ---------------------------------------------------------- Телефонмен арқан тартыс: оқушының телефоны */
+    // Топтық жарыс: сұрақтар раунд не күй ауысқанда ғана қайта салынады (формулалар 1 с сайын өшпеуі үшін)
+    Alpine.data("gameHostRace", function () {
+      function viewOf(s) {
+        return (s.columns || []).map(function (c) { return { question: c.question, correct_index: c.correct_index, explanation: c.explanation }; });
+      }
+      return hostBase({
+        view: [],
+        qkey: "",
+        setup: function () { this.refresh(this.s); },
+        refresh: function (s) {
+          var key = s.state + ":" + s.round;
+          if (key === this.qkey) return;
+          this.qkey = key;
+          this.view = viewOf(s);
+          this.math();
+        },
+        onState: function (before, s) {
+          this.refresh(s);
+          if (before.state === "question" && s.state === "reveal") Sfx.good();
+        },
+      });
+    });
+
+    // Спиннер: секторды сервер таңдайды, проектор дөңгелекті сол секторға тоқтатады
+    Alpine.data("gameHostSpinner", function () {
+      var rotation = 0;
+      var ticker = null;
+      return hostBase({
+        view: { current: null, last: null },
+        qkey: "",
+        lastKey: "",
+        spinning: false,
+        showLast: false,
+        seenSpin: 0,
+        now: Date.now(),
+        deadlineAt: 0,
+        setup: function () {
+          var self = this;
+          this.seenSpin = this.s.spin ? this.s.spin.id : 0;
+          if (this.s.spin) rotation = this.landing(this.s.spin.sector, 0, false);
+          this.lastKey = this.keyOfLast(this.s);
+          this.$nextTick(function () { self.draw(); });
+          this.refresh(this.s);
+          ticker = setInterval(function () { self.now = Date.now(); }, 250);
+        },
+        draw: function () {
+          this.$refs.rotor.innerHTML = wheelMarkup(this.s.sectors);
+          this.$refs.rotor.setAttribute("transform", "rotate(" + rotation.toFixed(2) + " 200 200)");
+        },
+        keyOfLast: function (s) { return s.last ? [s.last.type, s.last.team, s.last.sector, s.last.index, s.spin && s.spin.id].join(":") : ""; },
+        // Тілше (жоғарыда) sector-дың ортасына жуық тоқтайтын бұрыш
+        landing: function (sector, from, spinAround) {
+          var a = 360 / this.s.sectors.length;
+          var local = (sector + 0.5 + (spinAround ? (Math.random() - 0.5) * 0.6 : 0)) * a;
+          var desired = ((-local % 360) + 360) % 360;
+          var cur = ((from % 360) + 360) % 360;
+          var delta = (desired - cur + 360) % 360;
+          return spinAround ? from + 360 * 5 + delta : desired;
+        },
+        sectorAt: function (deg) {
+          var n = this.s.sectors.length;
+          var local = ((-deg % 360) + 360) % 360;
+          return Math.floor(local / (360 / n)) % n;
+        },
+        animate: function (sector) {
+          var self = this;
+          var rotor = this.$refs.rotor;
+          var start = rotation;
+          var target = this.landing(sector, start, true);
+          var duration = reducedMotion ? 600 : 4200;
+          var t0 = performance.now();
+          var last = this.sectorAt(start);
+          this.spinning = true;
+          function frame(t) {
+            var p = Math.min(1, (t - t0) / duration);
+            rotation = start + (target - start) * (1 - Math.pow(1 - p, 4));
+            rotor.setAttribute("transform", "rotate(" + rotation.toFixed(2) + " 200 200)");
+            var idx = self.sectorAt(rotation);
+            if (idx !== last) { last = idx; Sfx.tick(); }
+            if (p < 1) return requestAnimationFrame(frame);
+            rotation = rotation % 360;
+            self.spinning = false;
+            if (self.s.last && self.s.last.type === "bonus") { Sfx.bonus(); burst(0.3); }
+            self.math();
+          }
+          requestAnimationFrame(frame);
+        },
+        refresh: function (s) {
+          var key = [s.state, s.current ? s.current.question.index : "", s.last ? s.last.type + (s.last.index !== undefined ? s.last.index : s.last.sector) : "", s.spin ? s.spin.id : 0].join(":");
+          if (s.current) this.deadlineAt = Date.now() + (s.current.time_left || 0) * 1000;
+          if (key === this.qkey) return;
+          this.qkey = key;
+          this.view = { current: s.current ? s.current.question : null, last: s.last && s.last.question ? Object.assign({}, s.last.question, { explanation: s.last.explanation }) : null };
+          this.math();
+        },
+        onState: function (before, s) {
+          if (s.spin && s.spin.id > this.seenSpin) {
+            this.seenSpin = s.spin.id;
+            this.animate(s.spin.sector);
+          }
+          var lastKey = this.keyOfLast(s);
+          if (lastKey && lastKey !== this.lastKey && s.state !== "question") {
+            this.showLast = true;
+            if (s.last.type === "question" && s.last.points > 0) Sfx.good();
+          }
+          this.lastKey = lastKey;
+          this.refresh(s);
+        },
+        canSpin: function () { return this.s.state === "reveal" && !this.spinning && !this.busy; },
+        secondsLeft: function () { return Math.max(0, Math.ceil((this.deadlineAt - this.now) / 1000)); },
+      });
+    });
+
+    /* ---------------------------------------------------------- Телефонмен ойындар: оқушының телефоны */
     Alpine.data("gamePlayer", function () {
       var cfg = JSON.parse(document.getElementById("player-config").textContent);
       var timer = null;
+      var ticker = null;
+      var wake = null;
       function shown(s) { return s.question ? Object.assign({ number: s.number }, s.question) : null; }
+      function keyOf(s) {
+        return [s.state, s.phase || "", s.question ? s.question.index : "", s.result ? "r" : "", s.last ? [s.last.type, s.last.team, s.last.points].join("/") : ""].join(":");
+      }
       return {
         s: cfg.state,
         // Көрсетіліп тұрған сұрақ бөлек сақталады: күй 1,5 с сайын жаңарғанда мәтін (және KaTeX формуласы) қайта жазылмайды
         q: shown(cfg.state),
-        feedback: null, // { q, choice, correct, correct_index, explanation }
+        key: keyOf(cfg.state),
+        feedback: null, // арқан тартыс: { q, choice, correct, correct_index, explanation }
         sending: false,
         countdown: 0,
+        now: Date.now(),
+        deadlineAt: 0,
         init: function () {
           var self = this;
           this.math();
+          this.timing(this.s);
           timer = setInterval(function () { self.poll(); }, 1500);
+          ticker = setInterval(function () { self.now = Date.now(); }, 250);
           document.addEventListener("visibilitychange", function () { if (!document.hidden) self.poll(); });
         },
-        destroy: function () { clearInterval(timer); },
+        destroy: function () { clearInterval(timer); clearInterval(ticker); },
         math: function () {
           var root = this.$root;
           this.$nextTick(function () { if (window.renderMath) window.renderMath(root); });
         },
         letter: function (k) { return "ABCDEF".charAt(k); },
         team: function () { return this.s.teams[this.s.team] || { name: "", emoji: "", style: { soft: "", ring: "", solid: "", text: "" } }; },
+        teamOf: function (i) { return this.s.teams[i] || { name: "", emoji: "" }; },
         cur: function () { return this.feedback ? this.feedback.q : this.q; },
         marker: function () { return this.s.win ? Math.max(3, Math.min(97, 50 + (this.s.pos / this.s.win) * 47)) : 50; },
+        secondsLeft: function () { return Math.max(0, Math.ceil((this.deadlineAt - this.now) / 1000)); },
+        answered: function () { return this.s.choice !== null && this.s.choice !== undefined; },
+        timing: function (s) {
+          var self = this;
+          if (s.time_left) this.deadlineAt = Date.now() + s.time_left * 1000;
+          clearTimeout(wake);
+          if (s.opens_in) wake = setTimeout(function () { self.poll(); }, s.opens_in * 1000 + 150); // дөңгелек тоқтағанда бірден сұрақ
+        },
         poll: function () {
           var self = this;
           if (this.sending || this.feedback) return;
@@ -533,23 +697,35 @@
         },
         apply: function (s) {
           var before = this.s;
-          var changed = before.state !== s.state || (this.q && this.q.index) !== (s.question && s.question.index);
+          var key = keyOf(s);
           this.s = s;
-          if (changed) {
+          this.timing(s);
+          if (key !== this.key) {
+            this.key = key;
             this.q = shown(s);
             this.math();
           }
           if (before.state !== "finished" && s.state === "finished" && s.winner === s.team) burst(0.5, true);
+          if (s.kind !== "tug" && before.state !== s.state && navigator.vibrate) navigator.vibrate(40);
         },
         optionClass: function (k) {
           var f = this.feedback;
-          if (!f) return this.s.locked > 0 ? "bg-white opacity-60" : "bg-white active:bg-amber-50";
-          return optionClass("done", f.choice, f.correct_index, k);
+          if (f) return optionClass("done", f.choice, f.correct_index, k);
+          var r = this.s.result || (this.s.last && this.s.last.mine);
+          if (r) return optionClass("done", r.choice, r.correct_index, k);
+          if (this.answered()) return this.s.choice === k ? "bg-indigo-500 text-white ring-indigo-600" : "bg-white opacity-45";
+          return this.s.locked > 0 ? "bg-white opacity-60" : "bg-white active:bg-amber-50";
+        },
+        canChoose: function () {
+          if (this.sending || this.feedback || !this.cur()) return false;
+          if (this.s.kind === "tug") return !(this.s.locked > 0);
+          if (this.s.kind === "race") return this.s.state === "question" && !this.answered();
+          return this.s.phase === "answer" && !this.answered() && this.secondsLeft() > 0;
         },
         choose: function (k) {
           var self = this;
           var q = this.cur();
-          if (!q || this.sending || this.feedback || this.s.locked > 0) return;
+          if (!this.canChoose()) return;
           this.sending = true;
           fetch(cfg.answer_url, {
             method: "POST",
@@ -560,10 +736,12 @@
             .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
             .then(function (res) {
               self.sending = false;
-              if (!res.ok) {
+              if (!res.ok || self.s.kind !== "tug") {
                 if (res.body && res.body.state) self.apply(res.body.state);
+                if (res.ok && navigator.vibrate) navigator.vibrate(50);
                 return;
               }
+              // Арқан тартыс: нәтиже бірден, қатеден кейін үзіліс, сосын келесі сұрақ
               var r = res.body.result;
               self.feedback = { q: q, choice: k, correct: r.correct, correct_index: r.correct_index, explanation: r.explanation };
               if (navigator.vibrate) navigator.vibrate(r.correct ? 60 : [80, 60, 80]);
@@ -576,7 +754,6 @@
                 self.countdown = 0;
                 self.feedback = null;
                 self.apply(res.body.state);
-                self.math();
                 self.poll(); // арқанның жаңа орны мен үзілістің бітуі
               }, wait);
             })

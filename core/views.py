@@ -399,7 +399,7 @@ def card_games_save(request, pk):
 @login_required
 @require_POST
 def card_game_live(request, pk):
-    """Телефонмен ойнайтын арқан тартыс: жаңа ойын ашып, проектор бетіне өтеді."""
+    """Телефонмен ойнайтын ойын (арқан тартыс, топтық жарыс, спиннер): жаңа ойын ашып, проектор бетіне өтеді."""
     card = own_card(request, pk)
     if not card.content.get("game"):
         messages.info(request, "Алдымен ойын сұрақтарын жасаңыз.")
@@ -410,6 +410,8 @@ def card_game_live(request, pk):
         " ".join(request.POST.get("class_label", "").split())[:50],
         request.POST.getlist("name"),
         request.POST.get("length", team_game.DEFAULT_WIN),
+        kind=request.POST.get("kind", "tug"),
+        team_count=request.POST.get("teams"),
     )
     return redirect("game_host", pk=assignment.pk)
 
@@ -431,7 +433,8 @@ def game_host(request, pk):
             "short_url": url.split("://", 1)[-1].rstrip("/"),
             "qr": qr_svg(url),
             "state": team_game.host_state(assignment),
-            "kind": games.KINDS["tug"],
+            "kind": games.KINDS[team_game.kind_of(assignment)],
+            "kind_key": team_game.kind_of(assignment),
         },
     )
 
